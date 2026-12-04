@@ -1,0 +1,243 @@
+'use strict';
+/* ---------- 画面への描き出し ---------- */
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function render() {
+  const { W, H, dpr, cam } = G, p = G.player, z = cam.zoom, px = 1 / z;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawBackground();
+  const sh = REDUCED ? 0 : cam.shake, sx = (Math.random() - .5) * sh, sy = (Math.random() - .5) * sh;
+  { const fz = z * .78, fx = cam.x * .78 + 4100, fy = cam.y * .78 - 2700; ctx.setTransform(dpr * fz, 0, 0, dpr * fz, dpr * (W / 2 - fx * fz), dpr * (H / 2 - fy * fz)); if (!G.lite) { ctx.globalAlpha = .7; drawFarMoss(G.stage, fx, fy, fz); ctx.globalAlpha = 1; } }
+  ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - cam.x * z + sx), dpr * (H / 2 - cam.y * z + sy));
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  if (G.grow && G.grow.mix < 1) {
+    ctx.globalAlpha = 1 - G.grow.mix; drawDecor(G.grow.old, px);
+    if (G.grow.mix > 0) { ctx.globalAlpha = G.grow.mix; drawDecor(G.stage, px); }
+    ctx.globalAlpha = 1;
+  } else drawDecor(G.stage, px);
+  const vr = viewRadius(), seen = o => Math.abs(o.x - cam.x) < W / 2 / z + (o.R || o.r) * 3.2 && Math.abs(o.y - cam.y) < H / 2 / z + (o.R || o.r) * 3.2;
+  if (G.motes) drawMotes(px);
+  for (const cl of G.clouds) drawCloud(cl);
+  for (const q of G.plants) if (seen(q)) drawPlant(q, px);
+  for (const m of G.chunks) if (seen(m)) drawChunk(m, px);
+  const list = G.creatures.filter(c => c !== p && seen(c)).sort((a, b) => (a.dead ? 1 : 0) !== (b.dead ? 1 : 0) ? (b.dead ? 1 : 0) - (a.dead ? 1 : 0) : b.R - a.R);
+  for (const c of list) drawCreature(c, px);
+  if (!p.dead) p.fade = p.inv > 0 && G.mode === 'play' ? .6 + .4 * Math.sin(G.t * 22) : undefined;
+  if (!p.dead || p.fade > 0) drawCreature(p, px);
+  for (const o of G.orbs) drawOrb(o, px);
+  for (const f of G.fx) drawFx(f, px);
+  // 追ってくる相手が画面外にいるときの方向表示
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (G.mode === 'play' && !p.dead) for (const c of G.creatures) if (c.state === 'chase' && c.target === p && !c.dead && !seen(c)) {
+    const a = Math.atan2(c.y - cam.y, c.x - cam.x), r = Math.min(W, H) / 2 - 26, x = W / 2 + Math.cos(a) * r, y = H / 2 + Math.sin(a) * r;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fillStyle = 'rgba(150,40,30,.8)'; ctx.fill(); ctx.restore();
+  }
+  drawBokeh(G.fore);
+  drawLens();
+  post();
+}
+
+/* ---------- 仕上げ: レンズと撮像素子のくせをシェーダーで足す ----------
+   色収差、周辺ほど甘くなるピント、明部のにじみ、周辺減光、粒状感。WebGLが使えなければそのまま写す。 */
+const POST = { gl: null, c2: null };
+const POST_FS = `precision highp float;
+uniform sampler2D T; uniform vec2 R; uniform float t; uniform float px; varying vec2 v;
+float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+vec3 tap(vec2 u, vec2 d, float ca){ return vec3(texture2D(T,u+d*ca).r, texture2D(T,u).g, texture2D(T,u-d*ca).b); }
+void main(){
+  vec2 d=v-.5; vec2 c=d; c.x*=R.x/R.y; float r2=dot(c,c);
+  float ca=.0012+.0075*r2;
+  vec2 b=vec2(px/R.x,px/R.y)*(.75+3.4*r2);
+  vec3 c0=tap(v,d,ca);
+  vec3 s=tap(v+b*vec2(1.,1.),d,ca)+tap(v+b*vec2(-1.,1.),d,ca)+tap(v+b*vec2(1.,-1.),d,ca)+tap(v+b*vec2(-1.,-1.),d,ca);
+  vec3 col=mix(c0,s*.25,.62);
+  vec2 w=b*5.5;
+  vec3 g=(texture2D(T,v+w*vec2(1.,.3)).rgb+texture2D(T,v+w*vec2(-.3,1.)).rgb+texture2D(T,v+w*vec2(-1.,-.3)).rgb+texture2D(T,v+w*vec2(.3,-1.)).rgb)*.25;
+  col=mix(col,max(col,g),.2);
+  col=(col-.5)*1.07+.5; col*=vec3(1.005,.995,1.012);
+  col*=1.-.4*smoothstep(.18,1.0,r2*1.15);
+  float n1=h(gl_FragCoord.xy+fract(t)*91.7)-.5, n2=h(floor(gl_FragCoord.xy*.5)+fract(t*1.3)*37.1)-.5;
+  col+=n1*.04+n2*.022+vec3(n2,-n2,n1)*.008;
+  gl_FragColor=vec4(col,1.);
+}`;
+function initPost() {
+  try {
+    const gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' }); if (!gl) throw new Error('no webgl');
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v=p*.5+.5; gl_Position=vec4(p,0.,1.); }')); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, POST_FS)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error('link'); gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    POST.w = POST.h = 0; POST.gl = gl; POST.u = { R: gl.getUniformLocation(pr, 'R'), t: gl.getUniformLocation(pr, 't'), px: gl.getUniformLocation(pr, 'px') };
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); POST.gl = null; });
+    cv.addEventListener('webglcontextrestored', () => initPost());
+  } catch (e) { POST.gl = null; if (!POST.c2) { try { POST.c2 = cv.getContext('2d'); } catch (e2) { /* 表示できない */ } } }
+}
+function post() {
+  const gl = POST.gl;
+  if (gl) {
+    gl.viewport(0, 0, cv.width, cv.height);
+    if (POST.w !== scene.width || POST.h !== scene.height) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene); POST.w = scene.width; POST.h = scene.height; }
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGB, gl.UNSIGNED_BYTE, scene);
+    gl.uniform2f(POST.u.R, cv.width, cv.height); gl.uniform1f(POST.u.t, (G.t * .37) % 1); gl.uniform1f(POST.u.px, G.dpr);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else if (POST.c2) { POST.c2.setTransform(1, 0, 0, 1, 0, 0); POST.c2.drawImage(scene, 0, 0); }
+}
+
+/* ---------- HUD ---------- */
+const UI = { last: {} };
+function setText(id, v) { if (UI.last[id] !== v) { UI.last[id] = v; $(id).textContent = v; } }
+function setHTML(id, v) { if (UI.last[id] !== v) { UI.last[id] = v; $(id).innerHTML = v; } }
+function initHud() {
+  let h = ''; for (let i = 0; i < MAX_HP; i++) h += '<i></i>'; $('hp').innerHTML = h;
+  const tr = document.querySelector('#gauge .track'); for (let i = 1; i < STAGES.length; i++) { const t = document.createElement('div'); t.className = 'tick'; t.style.left = (i / STAGES.length * 100) + '%'; tr.appendChild(t); }
+}
+function hud() {
+  const p = G.player; if (!p || G.mode === 'title') return;
+  const hp = Math.max(0, Math.ceil(p.hp - .001));
+  if (UI.last.hp !== hp) { UI.last.hp = hp; [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= hp)); }
+  const prog = Math.min(1, (G.stage + Math.min(1, G.pts / STAGES[G.stage].need)) / STAGES.length);
+  $('gfill').style.width = (prog * 100).toFixed(1) + '%';
+  setText('stagev', `${G.stage + 1}/${STAGES.length}`);
+  setText('dnav', `${dnaFree()} / ${dnaTotal()}`);
+  const tot = G.plantPts + G.meatPts; $('dietv').style.width = (tot ? G.plantPts / tot * 100 : (G.startDiet === 'herb' ? 100 : 0)).toFixed(0) + '%';
+  setText('lensv', STAGES[G.stage].lens);
+  const s = Math.floor(G.playT); setText('clock', String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'));
+  setText('gen', `第${G.gen}世代`);
+  let um = 5; for (const u of [5, 10, 20, 50, 100, 200, 500, 1000]) if (u / UM_PER_UNIT * G.cam.zoom <= 120) um = u;
+  $('scalebar').style.width = (um / UM_PER_UNIT * G.cam.zoom).toFixed(0) + 'px'; setText('scalev', um + ' µm');
+  const ready = !G.mate && (G.newPart || dnaFree() >= 15);
+  $('bCall').classList.toggle('glow', ready);
+  if (ready && G.mode === 'play' && !G.grow) hintOnce('dna', '', 'DNAがたまった。求愛コール(Space)で相手を呼ぶと、パーツを付け替えられる');
+  $('bCall').disabled = G.callCd > 0 || p.dead || !!G.grow;
+  $('bDash').hidden = !p.build.jet; $('bDash').disabled = p.dashCd > 0;
+  const c = G.hover, tip = $('tip');
+  if (c) {
+    const cl = classOf(c), meat = eatsMeat(p.build), parts = Object.keys(c.has).map(h => PARTS[h].name).join('・') || 'なし';
+    const hint = cl === 3 ? (c.sp.diet === 'herb' ? '襲ってはこない。大きすぎて吸えない' : '近づくと一口で食べられる') : cl === 2 ? (c.sp.diet === 'herb' ? '大きすぎて吸えない' : '追ってくる。噛まれると体力の半分を失う') : meat ? (cl === 0 ? 'ひと刺しで吸い尽くせる' : '刺して吸える。スパイクの向きに注意') : (c.sp.diet === 'herb' ? '害はない' : '同じ大きさのライバル');
+    setHTML('tip', `<b>${c.sp.name}</b>　${CLASS_NAME[cl]}・${DIET_NAME[c.sp.diet]}<br>パーツ: ${parts}<br>${hint}`);
+  }
+  tip.classList.toggle('on', !!c);
+}
+function hintOnce(key, title, sub) { G.hints = G.hints || {}; if (G.hints[key]) return; G.hints[key] = 1; toast(title, sub); }
+let toastTimer = 0;
+function toast(title, sub) {
+  const t = $('toast'); t.innerHTML = `${title}<small>${sub || ''}</small>`; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3400);
+}
+function show(id, on) { $(id).classList.toggle('on', on); }
+
+/* ---------- 世代交代エディタ ---------- */
+const ED = { build: null, c: null };
+function openEditor() {
+  G.mode = 'editor'; G.keys = {};
+  ED.build = Object.assign({}, G.build);
+  ED.c = mkCreature('tardi', 0, 0, { R: 60, exact: true, build: ED.build, a: 0 });
+  renderParts(); show('editor', true);
+}
+function renderParts() {
+  const b = ED.build, left = dnaTotal() - partCost(b), sp = speedPts(b), el = $('partlist');
+  let h = '';
+  for (const [g, label] of GROUPS) {
+    h += `<div class="grp"><h3>${label}</h3>`;
+    for (const id in PARTS) {
+      const P = PARTS[id]; if (P.g !== g) continue;
+      const ok = !!G.unlocked[id], n = g === 'mouth' ? (b.mouth === id ? 1 : 0) : (b[id] || 0);
+      let ctl;
+      if (!ok) ctl = '<span class="cap">未発見</span>';
+      else if (g === 'mouth') ctl = `<button class="step ${n ? 'sel' : ''}" type="button" data-set="${id}" aria-label="${P.name}を選ぶ" aria-pressed="${!!n}">${n ? '●' : '○'}</button>`;
+      else {
+        const sv = id === 'jet' ? 2 : 1, capped = g === 'move' && sp + sv > SPEED_CAP;
+        ctl = `<span class="steps"><button class="step" type="button" data-dec="${id}" aria-label="${P.name}を減らす" ${n ? '' : 'disabled'}>−</button><span class="num">${n}</span><button class="step" type="button" data-inc="${id}" aria-label="${P.name}を増やす" ${n >= P.max || left < P.cost || capped ? 'disabled' : ''}>+</button></span>`;
+      }
+      h += `<div class="part ${ok ? '' : 'locked'}"><span class="nm">${P.name}</span><span class="num cap">DNA ${P.cost}</span>${ctl}<span class="ds">${P.desc}</span></div>`;
+    }
+    h += '</div>';
+  }
+  el.innerHTML = h;
+  const dl = $('dnaLeft'); dl.textContent = left; dl.classList.toggle('over', left < 0);
+  $('spdv').textContent = `スピード ${sp}/${SPEED_CAP}`;
+  $('bDone').disabled = left < 0;
+  $('bDone').textContent = left < 0 ? 'DNAが足りない' : '孵化する';
+}
+$('partlist').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; const b = ED.build;
+  if (t.dataset.set) b.mouth = t.dataset.set;
+  if (t.dataset.inc) b[t.dataset.inc] = (b[t.dataset.inc] || 0) + 1;
+  if (t.dataset.dec) b[t.dataset.dec] = Math.max(0, (b[t.dataset.dec] || 0) - 1);
+  const key = t.dataset.set ? `[data-set="${t.dataset.set}"]` : t.dataset.inc ? `[data-inc="${t.dataset.inc}"]` : `[data-dec="${t.dataset.dec}"]`;
+  renderParts();
+  const again = $('partlist').querySelector(key); if (again && !again.disabled) again.focus();
+});
+$('bDone').addEventListener('click', () => { if (dnaTotal() - partCost(ED.build) < 0) return; hatch(ED.build); show('editor', false); G.mode = 'play'; toast(`第${G.gen}世代`, '新しい体で孵化した'); });
+function drawPreview(dt) {
+  const pc = $('preview'), d = Math.min(devicePixelRatio || 1, 2), w = Math.round(pc.clientWidth * d), h = Math.round(pc.clientHeight * d);
+  if (!w || !h) return;
+  if (pc.width !== w || pc.height !== h) { pc.width = w; pc.height = h; }
+  const k = pc.getContext('2d'), c = ED.c; c.build = ED.build;
+  k.setTransform(1, 0, 0, 1, 0, 0); k.fillStyle = '#aab2ba'; k.fillRect(0, 0, w, h);
+  c.t += dt; c.walk += dt * 1.6; c.a = Math.sin(c.t * .9) * .3; c.sucking = false; c.jab = Math.max(0, Math.sin(c.t * 1.5)) ** 8;
+  const R = Math.min(w / 5.6, h / 3.4); c.R = R; c.x = -Math.cos(c.a) * R * .1; c.y = 0; updateChain(c);
+  k.setTransform(1, 0, 0, 1, w / 2, h / 2); k.lineJoin = 'round';
+  drawTardi(c, k, d);
+}
+
+/* ---------- タイトル・一時停止・結果 ---------- */
+document.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => startGame(b.dataset.diet)));
+function startGame(diet, keep) {
+  SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {});
+  newGame(diet, keep); G.mode = 'play';
+  document.body.classList.add('playing'); show('title', false); show('result', false); show('pause', false); show('editor', false);
+  UI.last = {};
+  if (!keep) toast(diet === 'herb' ? '草食のクマムシ' : '肉食のクマムシ', diet === 'herb' ? '緑藻に口を向けると吸い寄せて食べる。大きい相手からは逃げる' : '自分より小さい相手に口先を当てると、突き刺して吸う');
+}
+function togglePause() {
+  if (G.mode === 'play') { G.mode = 'pause'; show('pause', true); $('bResume').focus(); }
+  else if (G.mode === 'pause') { G.mode = 'play'; show('pause', false); G.keys = {}; }
+}
+function toTitle() {
+  document.body.classList.remove('playing'); show('pause', false); show('result', false); show('editor', false); show('title', true);
+  newGame('carn'); G.mode = 'title';
+}
+$('bPause').addEventListener('click', togglePause);
+$('bResume').addEventListener('click', togglePause);
+$('bRestart').addEventListener('click', toTitle);
+$('bAgain').addEventListener('click', toTitle);
+$('bMute').addEventListener('click', toggleMute);
+$('bCall').addEventListener('click', callMate);
+$('bDash').addEventListener('click', tryDash);
+function finishGame() {
+  G.mode = 'result'; releaseLatch();
+  const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot, diet = pr > .7 ? '草食' : pr < .3 ? '肉食' : '雑食';
+  const got = ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length;
+  const s = Math.floor(G.playT), tm = `${Math.floor(s / 60)}分${String(s % 60).padStart(2, '0')}秒`;
+  $('rTitle').textContent = `${diet}のクマムシ、乾眠に入る`;
+  $('rLead').textContent = `体長およそ ${Math.round(G.player.R * 3.3 * UM_PER_UNIT / 10) * 10} µm まで育った。しずくが乾ききる前に体を樽のように縮め、次の雨を待つ。`;
+  $('rStats').innerHTML = `<dt>かかった時間</dt><dd class="num">${tm}</dd><dt>世代</dt><dd>第${G.gen}世代</dd><dt>食事の内訳</dt><dd>植物 ${Math.round(pr * 100)}% ／ 動物 ${100 - Math.round(pr * 100)}%</dd><dt>吸い尽くした相手</dt><dd class="num">${G.kills}</dd><dt>食べられた回数</dt><dd class="num">${G.deaths}</dd><dt>見つけたパーツ</dt><dd class="num">${got} / 6</dd>`;
+  const badge = (ok, name, how) => `<li class="${ok ? '' : 'no'}" title="${how}">${name}</li>`;
+  $('rBadges').innerHTML = badge(G.kills === 0, '平和主義者', '誰も殺さずにクリア') + badge(G.playT < 480, 'スピード狂', '8分以内にクリア') + badge(got === 6, '完全主義者', '全パーツを発見') + badge(G.deaths === 0, '無傷の系譜', '一度も食べられずにクリア');
+  show('result', true); SFX.play('grow'); $('bAgain').focus();
+}
+
+/* ---------- 起動 ---------- */
+let lastTs = 0, slowAcc = .016, slowAt = 0;
+function frame(ts) {
+  const raw = (ts - lastTs) / 1000 || 0, dt = Math.min(.05, raw); lastTs = ts;
+  // 重い環境では描画解像度を一段ずつ下げる
+  if (raw < .5) { slowAcc = lerp(slowAcc, raw, .03); if (slowAcc > .03 && ts - slowAt > 4000) { if ((G.dprCap || 2) > 1) { G.dprCap = Math.max(1, (G.dprCap || 2) - .5); resize(); } else G.lite = true; slowAt = ts; } }
+  if (G.mode === 'play' || G.mode === 'title') update(dt);
+  render(); hud();
+  if (G.mode === 'editor') drawPreview(dt);
+  requestAnimationFrame(frame);
+}
+function boot(saved) {
+  bakeAll(); initPost(); resize(); initHud();
+  if (saved && saved.build && saved.diet) startGame(saved.diet, { stage: saved.stage, pts: saved.pts, total: saved.total, plantPts: saved.plantPts, meatPts: saved.meatPts, kills: saved.kills, gen: saved.gen, deaths: saved.deaths, playT: saved.playT, build: saved.build, unlocked: saved.unlocked });
+  else { newGame('carn'); G.mode = 'title'; }
+  requestAnimationFrame(frame);
+}
+const HOT = window.claude && window.claude.hot;
+if (HOT && HOT.snapshot) HOT.snapshot(() => (G.mode === 'title' || G.mode === 'result') ? {} : { diet: G.startDiet, stage: G.stage, pts: G.pts, total: G.total, plantPts: G.plantPts, meatPts: G.meatPts, kills: G.kills, gen: G.gen, deaths: G.deaths, playT: G.playT, build: G.build, unlocked: G.unlocked });
+if (HOT && HOT.ready) HOT.ready(boot); else boot((HOT && HOT.data) || {});

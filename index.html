@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ミクロの狩場</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 明視野顕微鏡の視野そのものを画面にする。UIは顕微鏡写真への書き込み(細い罫線と小さな活字)として置く。単一テーマ。 */
+:root{
+  color-scheme:light;
+  --field:#aab2ba; --ink:#1a2024; --ink-soft:#49535a; --paper:#eceeea; --rule:rgba(26,32,36,.34);
+  --moss:#55731c; --gut:#a8502c; --halo:rgba(236,240,240,.7);
+  --f-display:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
+  --f-body:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
+  --f-num:"DM Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--field);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.6;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#wrap{position:relative;height:100%;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+#wrap.hit #view{animation:hit .28s ease-out}
+@keyframes hit{0%{filter:contrast(1.5) saturate(.2) blur(2px)}100%{filter:none}}
+
+/* 書き込み共通 */
+.note{position:absolute;text-shadow:0 0 6px var(--halo),0 0 2px var(--halo);pointer-events:none}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.cap{font-size:11px;letter-spacing:.14em;color:var(--ink-soft)}
+.hud{transition:opacity .5s}
+body:not(.playing) .hud{opacity:0;pointer-events:none}
+
+#spec{left:18px;top:14px;display:flex;flex-direction:column;gap:6px}
+#spec b{font-family:var(--f-display);font-weight:800;font-size:19px;letter-spacing:.06em;line-height:1.2}
+#hp{display:flex;gap:3px}
+#hp i{width:15px;height:7px;border:1px solid var(--ink);background:var(--ink);transition:background .2s}
+#hp i.off{background:transparent}
+#lens{right:18px;top:14px;text-align:right}
+#lens .num{font-size:19px;font-weight:500}
+#scale{left:18px;bottom:20px}
+#scale .bar{height:6px;border:1px solid var(--ink);border-top:0;margin-bottom:3px;min-width:20px}
+#gauge{left:50%;bottom:18px;transform:translateX(-50%);width:min(430px,calc(100% - 250px));min-width:200px}
+#gauge .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+#gauge .track{position:relative;height:9px;border:1px solid var(--ink);margin-top:3px;background:rgba(236,240,240,.25)}
+#gauge .fill{position:absolute;inset:0 auto 0 0;background:var(--ink);width:0}
+#gauge .tick{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--ink)}
+#diet{height:3px;margin-top:5px;background:var(--gut);position:relative}
+#diet i{position:absolute;inset:0 auto 0 0;background:var(--moss);width:50%}
+#acts{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.btn{border:1px solid var(--ink);background:rgba(236,238,234,.82);padding:7px 14px;cursor:pointer;letter-spacing:.08em;border-radius:0;min-height:36px}
+.btn:hover{background:var(--ink);color:var(--paper)}
+.btn:focus-visible,.choice:focus-visible,.step:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.btn[disabled]{opacity:.4;cursor:default;background:transparent;color:var(--ink)}
+.btn.small{padding:3px 9px;font-size:12px;min-height:28px}
+.btn.glow{animation:glow 1.4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 5px rgba(26,32,36,.16)}}
+.btn kbd{font-family:var(--f-num);font-size:11px;margin-left:8px;opacity:.7}
+#toast{left:50%;top:15%;transform:translateX(-50%);text-align:center;font-family:var(--f-display);font-weight:800;font-size:clamp(20px,3.4vw,32px);letter-spacing:.12em;opacity:0;transition:opacity .4s;white-space:nowrap}
+#toast.on{opacity:1}
+#toast small{display:block;font-family:var(--f-body);font-weight:500;font-size:13px;letter-spacing:.08em;color:var(--ink-soft);white-space:normal}
+#tip{font-size:12px;line-height:1.5;padding:4px 10px 4px 9px;border-left:2px solid var(--ink);background:rgba(236,238,234,.8);text-shadow:none;opacity:0;transition:opacity .15s}
+#tip.on{opacity:1}
+#tip b{font-size:13px}
+
+/* 画面(タイトル・エディタ・結果) */
+.sheet{position:absolute;inset:0;display:none;overflow:auto;padding:16px}
+.sheet.on{display:flex}
+#title{align-items:flex-end;justify-content:flex-start;background:linear-gradient(75deg,rgba(170,178,186,.93) 0%,rgba(170,178,186,.72) 34%,rgba(170,178,186,0) 66%)}
+#title .in{max-width:500px;padding:clamp(4px,3vw,34px);display:flex;flex-direction:column;gap:16px}
+h1{font-family:var(--f-display);font-weight:800;font-size:clamp(38px,6.4vw,66px);line-height:1.05;letter-spacing:.02em;margin:0;white-space:nowrap}
+h1 span{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;margin-bottom:.7em;color:var(--ink-soft)}
+.lead{margin:0;max-width:34em}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice{text-align:left;border:1px solid var(--ink);background:rgba(236,238,234,.8);padding:12px 14px;cursor:pointer;border-radius:0;display:flex;flex-direction:column;gap:2px}
+.choice:hover{background:var(--ink);color:var(--paper)}
+.choice:hover .cap{color:inherit}
+.choice b{font-family:var(--f-display);font-size:21px;font-weight:800;letter-spacing:.1em}
+.choice span{font-size:12.5px;line-height:1.5}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0;font-size:12.5px;border-top:1px solid var(--rule);padding-top:10px}
+.keys dt{font-family:var(--f-num);color:var(--ink-soft)}
+.keys dd{margin:0}
+@media (max-width:640px){#title{background:rgba(170,178,186,.86);align-items:flex-start}#gauge{width:calc(100% - 36px);bottom:66px}#scale{bottom:112px}#acts{left:16px;flex-direction:row;justify-content:flex-end;flex-wrap:wrap;align-items:center}.btn kbd{display:none}}
+@media (max-width:480px){.choices{grid-template-columns:1fr}}
+
+#editor,#result,#pause{align-items:center;justify-content:center;background:rgba(170,178,186,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.card{background:var(--paper);border:1px solid var(--ink);width:min(820px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:minmax(210px,1fr) minmax(280px,1.3fr)}
+.card>div{padding:18px 20px;min-width:0}
+.card .left{border-right:1px solid var(--rule);display:flex;flex-direction:column;gap:10px}
+.card h2{font-family:var(--f-display);font-weight:800;font-size:25px;letter-spacing:.1em;margin:0;line-height:1.25}
+#preview{width:100%;aspect-ratio:1/1;background:var(--field);border:1px solid var(--rule);display:block}
+.dna{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--rule);padding-top:8px}
+.dna .num{font-size:25px;font-weight:500}
+.dna .over{color:#a02c16}
+.grp{margin:0 0 12px}
+.grp h3{font-size:11px;letter-spacing:.2em;color:var(--ink-soft);font-weight:500;margin:0 0 3px;border-bottom:1px solid var(--rule);padding-bottom:3px}
+.part{display:grid;grid-template-columns:1fr auto auto;gap:2px 10px;align-items:center;padding:5px 0;border-bottom:1px dotted var(--rule)}
+.part .nm{font-weight:700}
+.part .ds{grid-column:1/-1;font-size:12px;color:var(--ink-soft);line-height:1.45}
+.part.locked{opacity:.42}
+.steps{display:flex;align-items:center;gap:6px}
+.step{width:28px;height:28px;border:1px solid var(--ink);background:transparent;cursor:pointer;border-radius:0;line-height:1;font-size:15px}
+.step:hover:not([disabled]){background:var(--ink);color:var(--paper)}
+.step[disabled]{opacity:.25;cursor:default}
+.step.sel{background:var(--ink);color:var(--paper)}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;margin:0}
+.stats dt{color:var(--ink-soft);font-size:12.5px}
+.stats dd{margin:0;font-weight:700}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
+.badges li{border:1px solid var(--ink);padding:2px 9px;font-size:12px}
+.badges li.no{opacity:.35;border-style:dotted}
+@media (max-width:640px){.card{grid-template-columns:1fr}.card .left{border-right:0;border-bottom:1px solid var(--rule)}#preview{aspect-ratio:2/1}}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="view" aria-label="顕微鏡の視野。クマムシを操作して獲物を狩る"></canvas>
+
+  <div id="spec" class="note hud">
+    <span class="cap">標本 <span class="num" id="gen">第1世代</span></span>
+    <b id="pname">クマムシ</b>
+    <div id="hp" aria-label="体力"></div>
+    <div id="tip"></div>
+  </div>
+  <div id="lens" class="note hud">
+    <span class="cap">対物レンズ</span><br><span class="num" id="lensv">×100</span><br>
+    <span class="num cap" id="clock">00:00</span>
+  </div>
+  <div id="scale" class="note hud"><div class="bar" id="scalebar"></div><span class="num" id="scalev">20 µm</span></div>
+  <div id="gauge" class="note hud">
+    <div class="row"><span class="cap">進化ゲージ <span class="num" id="stagev">1/5</span></span><span class="num" title="未使用 / これまでに得たDNA">DNA <span id="dnav">0</span></span></div>
+    <div class="track"><div class="fill" id="gfill"></div></div>
+    <div id="diet" title="緑=植物 / 茶=動物"><i id="dietv"></i></div>
+  </div>
+  <div id="acts" class="hud">
+    <button class="btn small" id="bMute" type="button">音 ON</button>
+    <button class="btn small" id="bPause" type="button">一時停止<kbd>P</kbd></button>
+    <button class="btn" id="bDash" type="button" hidden>ジェット<kbd>クリック</kbd></button>
+    <button class="btn" id="bCall" type="button">求愛コール<kbd>Space</kbd></button>
+  </div>
+  <div id="toast" class="note" role="status" aria-live="polite"></div>
+
+  <section id="title" class="sheet on">
+    <div class="in">
+      <h1><span>TARDIGRADE CELL PHASE</span>ミクロの狩場</h1>
+      <p class="lead">コケのしずくの中で、クマムシになって食べて育つ。小さいものは食べ、大きいものからは逃げる。育つと対物レンズが切り替わり、さっきまでの天敵が獲物になる。</p>
+      <div class="choices">
+        <button class="choice" type="button" data-diet="carn"><span class="cap">肉食ではじめる</span><b>吻針</b><span>生きた獲物に突き刺して、中身を吸い尽くす。</span></button>
+        <button class="choice" type="button" data-diet="herb"><span class="cap">草食ではじめる</span><b>ろ過口</b><span>緑藻を吸い寄せて食べる。誰も殺さずに育てる。</span></button>
+      </div>
+      <dl class="keys">
+        <dt>マウス / タッチ</dt><dd>ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
+        <dt>Space</dt><dd>求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
+        <dt>クリック / Shift</dt><dd>ジェット噴射(ジェット装着時)</dd>
+        <dt>カーソルを重ねる</dt><dd>相手の大きさ・食性・パーツを読む</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section id="editor" class="sheet" aria-label="世代交代">
+    <div class="card">
+      <div class="left">
+        <span class="cap">世代交代</span>
+        <h2>次の世代を設計する</h2>
+        <canvas id="preview" width="420" height="420"></canvas>
+        <div class="dna"><span class="cap">残りDNA</span><span class="num" id="dnaLeft">0</span></div>
+        <div class="foot"><span class="cap" id="spdv">スピード 1/5</span><button class="btn" id="bDone" type="button">孵化する</button></div>
+      </div>
+      <div id="partlist"></div>
+    </div>
+  </section>
+
+  <section id="pause" class="sheet"><div class="card" style="grid-template-columns:1fr;width:min(360px,100%)"><div style="display:flex;flex-direction:column;gap:12px"><span class="cap">一時停止</span><h2>観察を中断中</h2><button class="btn" id="bResume" type="button">再開する</button><button class="btn" id="bRestart" type="button">最初からやり直す</button></div></div></section>
+
+  <section id="result" class="sheet">
+    <div class="card" style="grid-template-columns:1fr;width:min(520px,100%)">
+      <div>
+        <span class="cap">しずくが乾きはじめた</span>
+        <h2 id="rTitle">乾眠に入った</h2>
+        <p id="rLead" style="margin:8px 0 12px"></p>
+        <dl class="stats" id="rStats"></dl>
+        <ul class="badges" id="rBadges"></ul>
+        <div class="foot" style="margin-top:16px"><span></span><button class="btn" id="bAgain" type="button">もう一度しずくに戻る</button></div>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="js/core.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/world.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

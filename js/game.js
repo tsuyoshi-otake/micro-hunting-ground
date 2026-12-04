@@ -1,0 +1,445 @@
+'use strict';
+/* ---------- ゲームの進行 ---------- */
+const fx = o => { o.t = 0; G.fx.push(o); return o; };
+const eatsMeat = b => b.mouth === 'stylet' || b.mouth === 'pump';
+const eatsPlant = b => b.mouth === 'filter' || b.mouth === 'pump';
+const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * .4));
+const dnaFree = () => dnaTotal() - partCost(G.build);
+
+function newGame(diet, keep) {
+  Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 22, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
+  G.build = { mouth: diet === 'herb' ? 'filter' : 'stylet', flagella: 1, eye: 2 };
+  G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1 };
+  G.startDiet = diet;
+  if (keep) Object.assign(G, keep);
+  const p = G.player = mkCreature('tardi', 0, 0, { R: STAGES[G.stage].R, exact: true, build: G.build, a: -.4 });
+  p.isPlayer = true; p.inv = 4; p.v = 0; p.latch = null; p.biteCd = 0; p.sndT = 0; p.globT = 0;
+  G.creatures.push(p);
+  G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * 4;
+  populate(0, true);
+}
+
+function addFood(n, kind) {
+  if (G.mode !== 'play' || G.grow) return;
+  G.pts += n; G.total += n; if (kind === 'plant') G.plantPts += n; else G.meatPts += n;
+  const p = G.player; p.hp = Math.min(MAX_HP, p.hp + n * .7);
+  if (G.pts >= STAGES[G.stage].need) startGrow();
+}
+function startGrow() {
+  const p = G.player;
+  if (G.stage >= STAGES.length - 1) { G.pts = STAGES[G.stage].need; finishGame(); return; }
+  releaseLatch();
+  G.grow = { t: 0, mix: 0, from: p.R, to: STAGES[G.stage + 1].R, z0: G.cam.zoom, old: G.stage };
+  G.stage++; G.pts = 0; G.spikeGift = false; p.inv = 4;
+  SFX.play('grow'); toast('成長した', `対物レンズを ${STAGES[G.stage].lens} に切り替え。まわりの大きさが変わる`);
+}
+function updateGrow(dt) {
+  const g = G.grow, p = G.player; g.t += dt;
+  p.R = lerp(g.from, g.to, ease(clamp(g.t / 1.2, 0, 1)));
+  G.cam.zoom = lerp(g.z0, zoomFor(g.to), ease(clamp((g.t - .9) / 1.8, 0, 1)));
+  g.mix = clamp((g.t - .9) / 1.8, 0, 1);
+  if (g.t > 2.8) { p.R = g.to; G.grow = null; }
+}
+
+/* ---------- 攻撃・ダメージ ---------- */
+const hasSpike = c => (c.build.spike || 0) > 0 || c.has.spike;
+function spikeFacing(t, att) {
+  const arc = t.isPlayer ? [0, .75, 1.5, 2.1][Math.min(3, t.build.spike || 0)] : (t.sp.spikeArc || 1);
+  return Math.abs(angDiff(t.a + Math.PI, Math.atan2(att.y - t.y, att.x - t.x))) < arc;
+}
+function knock(c, from, f) { const a = Math.atan2(c.y - from.y, c.x - from.x); c.vx += Math.cos(a) * f; c.vy += Math.sin(a) * f; }
+function releaseLatch() { const p = G.player; if (p.latch) { p.latch.held = null; p.latch.flee = 2; p.latch = null; } p.sucking = false; }
+function damage(c, d, src) {
+  if (c.dead) return;
+  if (c.isPlayer) {
+    if (c.inv > 0 || G.mode !== 'play') return;
+    c.hp -= d; c.inv = 1; releaseLatch(); G.cam.shake = 10; SFX.play('hurt');
+    const w = $('wrap'); w.classList.remove('hit'); void w.offsetWidth; w.classList.add('hit');
+    if (c.hp <= 0) killPlayer();
+  } else {
+    c.hp -= d; fx({ k: 'ring', x: c.x, y: c.y, r0: c.R * .4, r1: c.R * 1.3, life: .3 });
+    if (c.hp <= 0) kill(c, 'bitten', src);
+  }
+}
+function kill(c, how, by) {
+  if (c.dead) return;
+  c.dead = true; c.fade = how === 'eaten' ? 0 : 1; c.state = 'dead';
+  if (G.player.latch === c) { G.player.latch = null; G.player.sucking = false; } c.held = null;
+  if (how === 'drained') c.fill = 0;
+  else if (how === 'bitten') {
+    const n = 2 + (rnd(3) | 0), col = (c.inn[0] && c.inn[0].c) || PAL.gut[0];
+    for (let i = 0; i < n; i++) G.chunks.push({ x: c.x + rnd(-1, 1) * c.R * .6, y: c.y + rnd(-1, 1) * c.R * .6, vx: rnd(-1, 1) * c.R, vy: rnd(-1, 1) * c.R, r: c.R * rnd(.16, .26), col, life: 26, worth: classOf(c) >= 1 ? 1 : .5 });
+    c.fill *= .3;
+  }
+  if (how !== 'eaten' && classOf(c) >= 1) for (const h in c.has) if (!G.unlocked[h] && !G.orbs.some(o => o.part === h)) G.orbs.push({ x: c.x, y: c.y, r: G.player.R * .34, part: h });
+  if (by === G.player) G.kills++;
+}
+function killPlayer() {
+  const p = G.player; if (p.dead) return;
+  releaseLatch(); p.dead = true; p.fade = 1; p.respawn = 1.9; p.hp = 0; G.deaths++; SFX.play('die');
+  toast('食べられた', '卵からやり直す。失うものはない');
+}
+function respawn() {
+  const p = G.player, vr = viewRadius();
+  G.creatures = G.creatures.filter(c => c === p || c === G.mate || !(c.sp.diet !== 'herb' && classOf(c) >= 2 && hyp(c.x - p.x, c.y - p.y) < vr * 1.3));
+  G.clouds = [];
+  p.dead = false; p.fade = undefined; p.hp = MAX_HP; p.inv = 3.5; p.stun = 0; p.vx = p.vy = 0; p.fill = 1;
+  fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .5, r1: p.R * 4, life: .9, w: 2 });
+}
+function shock(o, radius) {
+  SFX.play('shock'); fx({ k: 'arc', x: o.x, y: o.y, r: radius, a0: rnd(TAU), life: .28 });
+  for (const c of G.creatures) {
+    if (c === o || c.dead || c === G.mate || (c.build.electric || 0) > 0 || c.has.electric) continue;
+    if (hyp(c.x - o.x, c.y - o.y) > radius + c.R * .6) continue;
+    const big = c.R / o.R >= 2.6;
+    c.stun = Math.max(c.stun, big ? .5 : c.isPlayer ? 1 : 1.7);
+    if (!big) damage(c, 1, o);
+  }
+}
+function emitPoison(o, radius, pow) { SFX.play('poison'); G.clouds.push({ x: o.x, y: o.y, r: radius, t: 0, life: 4.4, owner: o, pow: pow || 1 }); }
+function updateClouds(dt) {
+  for (const cl of G.clouds) {
+    cl.t += dt; const r = cl.r * (.35 + .65 * Math.min(1, cl.t / cl.life * 3));
+    for (const c of G.creatures) {
+      if (c === cl.owner || c.dead || c === G.mate || (c.build.poison || 0) > 0 || c.has.poison) continue;
+      if (hyp(c.x - cl.x, c.y - cl.y) > r * .85) continue;
+      c.flinch = 1.4; c.fleeFrom = cl;
+      if (c.R / cl.owner.R >= 1.35) continue;
+      c.pt = (c.pt || 0) - dt; if (c.pt <= 0) { c.pt = 1.1 / cl.pow; damage(c, 1, cl.owner); }
+    }
+  }
+  G.clouds = G.clouds.filter(c => c.t < c.life);
+}
+
+/* ---------- プレイヤー ---------- */
+function tryDash() {
+  const p = G.player; if (!p || p.dead || !p.build.jet || p.dashCd > 0 || G.mode !== 'play') return;
+  releaseLatch(); p.dashT = .42; p.dashCd = 1.5; SFX.play('dash');
+  for (let i = 0; i < 3; i++) fx({ k: 'ring', x: p.x - Math.cos(p.a) * p.R * (1.6 + i * .5), y: p.y - Math.sin(p.a) * p.R * (1.6 + i * .5), r0: p.R * .2, r1: p.R * (.7 + i * .3), life: .5 + i * .12 });
+}
+function updatePlayer(dt) {
+  const p = G.player, K = G.keys;
+  p.t += dt;
+  if (p.dead) { p.fade -= dt / 1.6; p.respawn -= dt; if (p.respawn <= 0) respawn(); return; }
+  p.inv -= dt; p.stun -= dt; p.biteCd -= dt; p.dashT -= dt; p.dashCd -= dt; p.pcd -= dt; p.ecd -= dt;
+  p.gutGreen = Math.max(0, p.gutGreen - dt * .012);
+  if (p.inv < -4) p.hp = Math.min(MAX_HP, p.hp + dt * .07);
+  let want = p.a, thr = 0;
+  const kx = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0), ky = (K.KeyS || K.ArrowDown ? 1 : 0) - (K.KeyW || K.ArrowUp ? 1 : 0);
+  if (G.mode === 'title') {
+    // タイトルの背後では、自動で獲物を探して吸ってみせる
+    let best = null, bd = 1e9;
+    if (!p.latch) for (const c of G.creatures) { if (c === p || c.dead || c.held || hasSpike(c) || c.R / p.R >= 1.35) continue; const d = hyp(c.x - p.x, c.y - p.y); if (d < bd) { bd = d; best = c; } }
+    if (best) { want = Math.atan2(best.y - p.y, best.x - p.x); thr = .7; } else { p.wa += rnd(-1, 1) * dt * 1.6; want = p.wa; thr = .42; }
+  }
+  else if (kx || ky) { want = Math.atan2(ky, kx); thr = 1; }
+  else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - p.R * 1.9) / (p.R * .9), 0, 1); }
+  const sp = speedPts(p.build);
+  let vmax = p.R * (sp > 0 ? 3.4 + .7 * sp : 1.1), turn = p.build.cilia ? 7.5 : sp > 0 ? 4.2 : 2;
+  G.pSpeed = p.R * (3.4 + .7 * Math.max(1, sp));
+  p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
+  vmax *= 1 - mossDrag(p) * p.onMoss;
+  if (p.onMoss > .8 && G.mode === 'play' && G.playT > 6) hintOnce('moss', '', 'コケの上では動きが鈍る。体が大きい相手ほど葉に絡まって遅くなる');
+  if (p.latch) { vmax *= .4; turn *= .5; }
+  if (p.stun > 0 || G.grow) thr = 0;
+  if (p.dashT > 0) { vmax *= 2.5; thr = 1; }
+  const diff = angDiff(p.a, want);
+  if (thr > 0) p.a += clamp(diff, -turn * dt, turn * dt);
+  const tv = vmax * thr * (.3 + .7 * Math.max(0, Math.cos(diff)));
+  p.v = lerp(p.v, tv, 1 - Math.exp(-dt * 5));
+  p.x += (Math.cos(p.a) * p.v + p.vx) * dt; p.y += (Math.sin(p.a) * p.v + p.vy) * dt;
+  p.vx *= Math.exp(-dt * 4); p.vy *= Math.exp(-dt * 4);
+  p.walk += p.v * dt / p.R;
+  updateChain(p);
+  if ((G.mode !== 'play' && G.mode !== 'title') || G.grow) { p.jab = Math.max(0, p.jab - dt * 4); return; }
+  feed(p, dt);
+  // 自動で働く武器
+  const b = p.build;
+  if (b.poison && p.pcd <= 0) for (const c of G.creatures) if (!c.dead && c.state === 'chase' && c.target === p && hyp(c.x - p.x, c.y - p.y) < p.R * 4 + c.R) { emitPoison(p, p.R * 4.4 * (b.poison > 1 ? 1.4 : 1), b.poison); p.pcd = 5; break; }
+  if (b.electric && p.ecd <= 0) for (const c of G.creatures) if (c !== p && c !== G.mate && !c.dead && !c.held && c.R / p.R > .5 && !c.has.electric && hyp(c.x - p.x, c.y - p.y) < p.R * 2.3 + c.R) { shock(p, p.R * 3.4); p.ecd = [6, 3, .3][b.electric - 1]; break; }
+}
+function feed(p, dt) {
+  const b = p.build, m = mouthOf(p);
+  // 吸っている最中
+  if (p.latch) {
+    const v = p.latch, T = v.worth < 4 ? .5 : 2.4 * (v.R / p.R) ** 2 + .4;
+    v.fill -= dt / T; addFood(v.worth * dt / T, 'meat');
+    p.jab = .75 + .25 * Math.sin(p.t * 26); p.sucking = true;
+    if (v.sp.diet !== 'carn') p.gutGreen = Math.min(1, p.gutGreen + dt * .16);
+    p.globT -= dt; if (p.globT <= 0) {
+      p.globT = .06; const col = v.inn.length ? v.inn[(rnd(v.inn.length)) | 0].c : PAL.gut[0], a = rnd(TAU), d = rnd(.6) * v.R;
+      const gr = p.R * rnd(.07, .15);
+      fx({ k: 'glob', x: v.x + Math.cos(a) * d, y: v.y + Math.sin(a) * d, tx: () => mouthOf(p).x, ty: () => mouthOf(p).y, r: gr, col, life: .4 });
+      fx({ k: 'glob', sx: () => mouthOf(p).x, sy: () => mouthOf(p).y, tx: () => p.nodes[2].x, ty: () => p.nodes[2].y, r: gr * .8, col, life: .34 }).t = -.4;
+    }
+    p.sndT -= dt; if (p.sndT <= 0) { p.sndT = .15; SFX.play('suck'); }
+    if (v.fill <= 0) { fx({ k: 'text', x: v.x, y: v.y - v.R, s: '+' + v.worth, life: 1 }); kill(v, 'drained', p); p.sucking = false; }
+    return;
+  }
+  p.sucking = false; p.jab = Math.max(0, p.jab - dt * 5);
+  if (eatsMeat(b) && p.biteCd <= 0) for (const v of G.creatures) {
+    if (v === p || v === G.mate || v.dead || v.held) continue;
+    if (!hitsBody(v, m.x, m.y, p.R * .12)) continue;
+    const ratio = v.R / p.R;
+    if (ratio >= 2.6) break;
+    p.jab = 1; SFX.play('pierce');
+    if (hasSpike(v) && spikeFacing(v, p)) { damage(p, 1, v); knock(p, v, p.R * 9); p.biteCd = .8; fx({ k: 'text', x: p.x, y: p.y - p.R * 1.5, s: 'スパイク!', life: .9 }); break; }
+    if (v.has.electric && !b.electric && v.ecd <= 0) { v.ecd = 4; shock(v, v.R * 2.2); knock(p, v, p.R * 8); p.biteCd = .8; break; }
+    if (ratio >= 1.35) { damage(v, 1, p); knock(p, v, p.R * 7); p.biteCd = .8; if (v.sp.diet !== 'herb') { v.rest = 0; } else v.flee = 2; break; }
+    p.latch = v; v.held = p; v.heldRel = angDiff(p.a, v.a); v.worth = ratio < .75 ? 2 : 4;
+    if (v.has.poison && v.pcd <= 0) { v.pcd = 7; emitPoison(v, v.R * 3); }
+    break;
+  }
+  // 緑藻を吸い寄せる
+  if (eatsPlant(b)) for (const q of G.plants) {
+    if (hyp(q.x - m.x, q.y - m.y) > q.r + p.R * 3.2) continue;
+    for (const c of q.cells) {
+      if (c.gone) continue;
+      const dx = q.x + c.x - m.x, dy = q.y + c.y - m.y, d = hyp(dx, dy);
+      if (d < p.R * .5 + c.r * .5) { c.gone = true; q.left--; addFood(.26, 'plant'); p.gutGreen = Math.min(1, p.gutGreen + .06); SFX.play('eat'); fx({ k: 'ring', x: m.x, y: m.y, r0: p.R * .1, r1: p.R * .5, life: .25 }); }
+      else if (d < p.R * 2.7 && Math.abs(angDiff(p.a, Math.atan2(dy, dx))) < .85) { const f = p.R * 5.5 * dt / d; c.x -= dx * f; c.y -= dy * f; }
+    }
+  }
+  // 漂う内容物(咽頭ポンプだけ)
+  if (b.mouth === 'pump') for (const c of G.chunks) if (hyp(c.x - m.x, c.y - m.y) < p.R * .55 + c.r) { c.life = 0; addFood(c.worth, 'meat'); SFX.play('eat'); }
+}
+
+/* ---------- ほかの生き物 ---------- */
+function decide(c) {
+  const p = G.player, play = G.mode === 'play' && !p.dead && !G.grow, pR = p.R;
+  const sight = Math.max(c.R * 6, pR * 9);
+  let threat = null, td = 1e9, food = null, fd = 1e9;
+  const meat = c.sp.diet !== 'herb';
+  for (const o of G.creatures) {
+    if (o === c || o.dead || o === G.mate || c === G.mate) continue;
+    if (o.isPlayer && !play) continue;
+    const d = hyp(o.x - c.x, o.y - c.y) - o.R; if (d > sight) continue;
+    const ratio = o.R / c.R;
+    const oMeat = o.isPlayer ? eatsMeat(o.build) : o.sp.diet !== 'herb';
+    if (oMeat && (ratio >= 1.35 || (o.isPlayer && ratio > .74 && !meat)) && d < td && d < Math.max(c.R, o.R) * 4.5) { threat = o; td = d; }
+    if (meat && !o.held && ratio <= .96 && ratio > .2 && c.rest <= 0 && !(o.isPlayer && (c.R / pR >= 2.6 || p.inv > 0))) { const w = o.isPlayer ? d * .7 : d; if (w < fd) { food = o; fd = w; } }
+  }
+  if (c.sp.diet !== 'carn' && !food) for (const q of G.plants) { const d = hyp(q.x - c.x, q.y - c.y); if (d < sight && d < fd) { food = q; fd = d; } }
+  c.mossT = mossAt(c.x, c.y, c.R * .4) ? 1 : 0;
+  const was = c.state, wasT = c.target;
+  if (c.flinch > 0 && c.fleeFrom) { c.state = 'flee'; c.target = c.fleeFrom; }
+  else if (c.flee > 0 && play) { c.state = 'flee'; c.target = p; }
+  else if (threat) { c.state = 'flee'; c.target = threat; }
+  else if (food) { c.state = food.cells ? 'graze' : 'chase'; c.target = food; }
+  else { c.state = 'wander'; c.target = null; }
+  if (c.state === 'chase' && c.target === p && !(was === 'chase' && wasT === p)) { c.chaseT = 0; hintOnce('chase', '見つかった', '自分より大きい肉食は追ってくる。噛まれると体力の半分を失う'); const m = mouthOf(c); SFX.play('alert'); for (let i = 0; i < 2; i++) fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .2, r1: c.R * (1 + i * .6), life: .5 + i * .2, col: '150,40,30', w: 2 }); }
+}
+function updateNPC(c, dt) {
+  const p = G.player, pR = STAGES[G.stage].R;
+  c.t += dt * (c.stun > 0 ? .15 : 1);
+  if (c.dead) { c.fade -= dt / 14; c.x += c.vx * dt; c.y += c.vy * dt; c.vx *= .98; c.vy *= .98; c.a += dt * .1; if (c.nodes) updateChain(c); return; }
+  if (c.held) {
+    const h = c.held, m = mouthOf(h); c.wig = Math.sin(G.t * 34) * .09 * c.fill; c.a = h.a + c.heldRel + c.wig;
+    if (c.nodes) { c.x = m.x - Math.cos(c.a) * c.sp.hOff * c.R * .6; c.y = m.y - Math.sin(c.a) * c.sp.hOff * c.R * .6; updateChain(c); }
+    else { c.x = m.x + Math.cos(h.a) * c.R * .78; c.y = m.y + Math.sin(h.a) * c.R * .78; }
+    return;
+  }
+  c.wig = 0; c.cd -= dt; c.rest -= dt; c.flinch -= dt; c.pcd -= dt; c.ecd -= dt; c.dashT -= dt; c.dashCd -= dt; if (c.flee > 0) c.flee -= dt;
+  if (c.stun > 0) { c.stun -= dt; return; }
+  if (c === G.mate) { updateMate(c, dt); return; }
+  c.think -= dt; if (c.think <= 0) { c.think = .22 + rnd(.16); decide(c); }
+  const sf = clamp(Math.sqrt(c.R / pR), .7, 1.5), ref = G.pSpeed * (pR / p.R);
+  let want = c.a, v = 0; const t = c.target;
+  if (c.state === 'flee' && t) { want = Math.atan2(c.y - t.y, c.x - t.x) + Math.sin(c.t * 3) * .4; v = ref * c.sp.spd * Math.min(1, sf); }
+  else if (c.state === 'chase' && t && !t.dead) {
+    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * (c.sp.chase || .8) * Math.min(1.1, sf);
+    if (t === p) { c.chaseT += dt; if (c.chaseT > 6.5) { c.rest = 3.5; c.state = 'wander'; } }
+    if (c.has.jet && c.dashCd <= 0 && hyp(t.x - c.x, t.y - c.y) < c.R * 6 && Math.abs(angDiff(c.a, want)) < .4) { c.dashT = .35; c.dashCd = 2.6; }
+    if (c.dashT > 0) v *= 2;
+    const m = mouthOf(c);
+    if (c.cd <= 0 && hitsBody(t, m.x, m.y, c.R * .15)) bite(c, t);
+  } else if (c.state === 'graze' && t) {
+    want = Math.atan2(t.y - c.y, t.x - c.x); const d = hyp(t.x - c.x, t.y - c.y); v = ref * c.sp.spd * .5 * Math.min(1, sf);
+    if (d < c.R * 1.2 + t.r * .5) { v = 0; if (c.cd <= 0 && t.left > 0) { c.cd = .9; const cell = t.cells.find(q => !q.gone); if (cell) { cell.gone = true; t.left--; } } }
+  } else { c.wa += rnd(-1, 1) * dt * 2.2; want = c.wa; v = ref * c.sp.spd * .3 * Math.min(1, sf); }
+  if (c.rest > 0 && c.state !== 'flee') { v *= .5; }
+  c.onMoss = lerp(c.onMoss || 0, c.mossT || 0, 1 - Math.exp(-dt * 6)); v *= 1 - mossDrag(c) * c.onMoss;
+  // 特大の肉食は追ってこないが、口に近づくと一口
+  if (c.sp.diet !== 'herb' && c.cd <= 0 && G.mode === 'play' && !p.dead && !G.grow && c.R / p.R >= 2.6) { const m = mouthOf(c); if (hitsBody(p, m.x, m.y, c.R * .12)) bite(c, p); }
+  // 自衛の武器
+  if (c.has.poison && c.pcd <= 0 && G.mode === 'play' && !p.dead && hyp(p.x - c.x, p.y - c.y) < c.R * 2.6 + p.R && c.R / p.R < 2.6) { c.pcd = 7; emitPoison(c, c.R * 3); }
+  if (c.has.electric && c.ecd <= 0 && G.mode === 'play' && !p.dead && eatsMeat(p.build) && !p.build.electric && hyp(p.x - c.x, p.y - c.y) < c.R * 1.5 + p.R && c.R / p.R < 2.6 && p.inv <= 0) { c.ecd = 5; shock(c, c.R * 2.2); }
+  const turn = c.sp.turn || 3;
+  c.a += clamp(angDiff(c.a, want), -turn * dt, turn * dt);
+  const cv = v * (.35 + .65 * Math.max(0, Math.cos(angDiff(c.a, want))));
+  c.v = lerp(c.v || 0, cv, 1 - Math.exp(-dt * 4));
+  c.x += (Math.cos(c.a) * c.v + c.vx) * dt; c.y += (Math.sin(c.a) * c.v + c.vy) * dt;
+  c.vx *= Math.exp(-dt * 4); c.vy *= Math.exp(-dt * 4);
+  c.walk += c.v * dt / c.R;
+  if (c.nodes) updateChain(c);
+}
+function bite(c, t) {
+  c.cd = 1.5; SFX.play('bite');
+  const m = mouthOf(c);
+  fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .15, r1: c.R * .7, life: .3, col: '150,40,30', w: 2 });
+  if (hasSpike(t) && spikeFacing(t, c) && c.R / t.R < 2.6 && t.R / c.R < 2.6) { damage(c, 1, t); knock(c, t, c.R * 8); c.rest = 2.5; fx({ k: 'text', x: m.x, y: m.y - c.R, s: 'スパイク!', life: .9 }); return; }
+  if (t.isPlayer && t.inv > 0) return;
+  const ratio = t.R / c.R;
+  if (ratio < .5 || (ratio < .75 && !t.isPlayer)) {
+    if (t.isPlayer) { t.hp = 0; G.cam.shake = 14; killPlayer(); t.fade = .25; } else kill(t, 'eaten', c);
+    c.rest = 2; return;
+  }
+  damage(t, c.R / t.R >= 1.35 ? Math.ceil(t.maxHp / 2) : 1, c); knock(t, c, t.R * 9); c.rest = 1.3;
+  for (let i = 0; i < 6; i++) fx({ k: 'drop', x: m.x, y: m.y, vx: rnd(-1, 1) * t.R * 3, vy: rnd(-1, 1) * t.R * 3, r: t.R * rnd(.06, .14), col: pick(PAL.gut), life: .5 });
+}
+function separate() {
+  const L = G.creatures;
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j];
+    if (a.dead || b.dead || a.held || b.held || a === G.mate || b === G.mate) continue;
+    if (G.player.latch === a || G.player.latch === b) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, min = (a.R + b.R) * .78, d2 = dx * dx + dy * dy;
+    if (d2 >= min * min || d2 < 1e-4) continue;
+    const d = Math.sqrt(d2), o = (min - d) / d, ma = a.R * a.R, mb = b.R * b.R, fa = mb / (ma + mb), fb = 1 - fa;
+    a.x -= dx * o * fa; a.y -= dy * o * fa; b.x += dx * o * fb; b.y += dy * o * fb;
+  }
+}
+
+/* ---------- 求愛と世代交代 ---------- */
+function callMate() {
+  const p = G.player; if (G.mode !== 'play' || p.dead || G.grow || G.callCd > 0) return;
+  G.callCd = 2.5; SFX.play('call');
+  for (let i = 0; i < 5; i++) fx({ k: 'heart', x: p.x + rnd(-1, 1) * p.R, y: p.y - p.R, r: p.R * rnd(.3, .5), life: 1 + rnd(.6) });
+  fx({ k: 'ring', x: p.x, y: p.y, r0: p.R, r1: p.R * 7, life: 1, col: '196,70,96', w: 2 });
+  if (!G.mate) {
+    const vr = viewRadius(), a = rnd(TAU);
+    const m = G.mate = mkCreature('tardi', p.x + Math.cos(a) * vr * .8, p.y + Math.sin(a) * vr * .8, { R: p.R, exact: true, build: Object.assign({}, p.build) });
+    m.tint = 'rgba(232,214,214,.48)'; G.creatures.push(m);
+    toast('', '相手が近づいてくる。触れると世代交代');
+  }
+}
+function updateMate(m, dt) {
+  const p = G.player, d = hyp(p.x - m.x, p.y - m.y), want = Math.atan2(p.y - m.y, p.x - m.x);
+  m.a += clamp(angDiff(m.a, want), -5 * dt, 5 * dt);
+  const v = d > p.R * 2.4 ? G.pSpeed * 1.15 : 0;
+  m.x += Math.cos(m.a) * v * dt; m.y += Math.sin(m.a) * v * dt; m.walk += v * dt / m.R; m.R = p.R; updateChain(m);
+  if (Math.random() < dt * 2) fx({ k: 'heart', x: m.x, y: m.y - m.R, r: m.R * .35, life: 1 });
+  if (d < p.R * 2.9 && !p.dead && !G.grow) openEditor();
+}
+function hatch(build) {
+  const p = G.player; G.build = p.build = build; G.gen++; G.newPart = false; p.hp = MAX_HP; p.inv = 2.5;
+  G.creatures = G.creatures.filter(c => c !== G.mate); G.mate = null;
+  for (let i = 0; i < 3; i++) fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .4, r1: p.R * (3 + i * 1.5), life: .7 + i * .25, w: 2 });
+  SFX.play('grow');
+}
+
+/* ---------- パーツの結晶 ---------- */
+function updateOrbs(dt) {
+  const p = G.player, pR = STAGES[G.stage].R;
+  for (const o of G.orbs) if (!p.dead && hitsBody(p, o.x, o.y, o.r + p.R * .5)) {
+    o.got = true; G.unlocked[o.part] = 1; G.newPart = true; SFX.play('part');
+    toast('新しいパーツ', `${PARTS[o.part].name} を手に入れた。求愛コールで付け替えられる`);
+    fx({ k: 'ring', x: o.x, y: o.y, r0: o.r, r1: o.r * 6, life: .7, col: '60,170,200', w: 2 });
+  }
+  G.orbs = G.orbs.filter(o => !o.got && hyp(o.x - p.x, o.y - p.y) < viewRadius() * 4);
+  if (G.mode !== 'play') return;
+  // ステージ2で3つ食べるとスパイクが流れてくる
+  if (G.stage === 1 && G.pts >= 3 && !G.spikeGift && !G.unlocked.spike && !G.orbs.some(o => o.part === 'spike')) {
+    G.spikeGift = true; G.orbs.push({ x: p.x + Math.cos(p.a) * p.R * 9, y: p.y + Math.sin(p.a) * p.R * 9, r: p.R * .34, part: 'spike' });
+    toast('', '鉱物のかけらが流れてきた。何か入っている');
+  }
+  G.orbT -= dt;
+  if (G.orbT <= 0) {
+    G.orbT = 34;
+    if (G.orbs.length) return;
+    const cand = new Set();
+    for (const id of NPC_IDS) { const r = SP[id].R / pR; if (r > .42 && r < 4.4) for (const h of SP[id].has) if (!G.unlocked[h]) cand.add(h); }
+    if (cand.size) { const q = spawnPos(false), vr = viewRadius(), a = Math.atan2(q.y - p.y, q.x - p.x); G.orbs.push({ x: p.x + Math.cos(a) * vr * .8, y: p.y + Math.sin(a) * vr * .8, r: p.R * .34, part: pick([...cand]) }); }
+  }
+}
+
+/* ---------- 水流 ----------
+   顕微鏡では水そのものは見えないので、水に浮いた粒の動きで流れを見せる。
+   体が動くと周りの水を引きずる(粘性が支配する遅い流れ: ストークス流)。繊毛や口は摂食流を、ジェットは噴流を作る。 */
+function buildFlow() {
+  const F = G.flow = { bodies: [], sinks: [] };
+  for (const c of G.creatures) {
+    if (c.dead) continue;
+    const h = c.held, sp = h ? (h.v || 0) : (c.v || 0), a = h ? h.a : c.a;
+    const vx = Math.cos(a) * sp + (c.vx || 0), vy = Math.sin(a) * sp + (c.vy || 0);
+    if (vx * vx + vy * vy > 1) F.bodies.push({ x: c.x, y: c.y, R: c.R, vx, vy });
+    if (h || c.stun > 0) continue;
+    // 摂食流: 口の前の水を吸い込み、左右に渦を巻く
+    let k = c.id === 'roti' || c.id === 'rotiS' ? 3.2 : c.id === 'stentor' ? 3.4 : c.id === 'para' ? 1.3 : c.id === 'daph' ? 1.6 : 0;
+    if (c.isPlayer || c === G.mate) k = eatsPlant(c.build) ? 3.6 : c.sucking ? 2.2 : 0;
+    if (k) { const m = mouthOf(c); F.sinks.push({ x: m.x, y: m.y, ax: Math.cos(c.a), ay: Math.sin(c.a), R: c.R, k: k * c.R, eat: true }); }
+    // 推進: 尾の後ろへ水を押し出す。ジェット噴射中は強い噴流
+    const push = c.dashT > 0 ? 9 : (c.isPlayer && sp > c.R) ? .9 * sp / (c.R * 4) : 0;
+    if (push) F.sinks.push({ x: c.x - Math.cos(c.a) * c.R * 2, y: c.y - Math.sin(c.a) * c.R * 2, ax: -Math.cos(c.a), ay: -Math.sin(c.a), R: c.R, k: -push * c.R, eat: false });
+  }
+}
+function flowAt(x, y, o) {
+  let ux = 0, uy = 0; o.eaten = false;
+  for (const b of G.flow.bodies) {
+    const dx = x - b.x, dy = y - b.y, d2 = dx * dx + dy * dy, lim = b.R * 10; if (d2 > lim * lim) continue;
+    const r = Math.max(Math.sqrt(d2), b.R * .9), nx = dx / r, ny = dy / r, vn = b.vx * nx + b.vy * ny, q = b.R / r, A = .75 * q + .25 * q * q * q, B = .75 * q - .75 * q * q * q;
+    ux += A * b.vx + B * vn * nx; uy += A * b.vy + B * vn * ny;
+  }
+  for (const s of G.flow.sinks) {
+    const dx = x - s.x, dy = y - s.y, d2 = dx * dx + dy * dy, lim = s.R * 6; if (d2 > lim * lim) continue;
+    const r = Math.sqrt(d2) + 1e-3, nx = dx / r, ny = dy / r, f = s.k * s.R * s.R / (d2 + s.R * s.R * .3), front = nx * s.ax + ny * s.ay;
+    if (s.k > 0) { // 吸い込み + 渦
+      const w = .35 + .65 * Math.max(0, front), side = nx * s.ay - ny * s.ax > 0 ? 1 : -1;
+      ux += (-nx * w + ny * side * .7 * (1 - Math.abs(front))) * f; uy += (-ny * w - nx * side * .7 * (1 - Math.abs(front))) * f;
+      if (s.eat && r < s.R * .35) o.eaten = true;
+    } else if (front > .2) { ux += -nx * f * front; uy += -ny * f * front; }
+  }
+  o.x = ux; o.y = uy; return o;
+}
+const FLOW_TMP = {};
+function spawnMote(m, anywhere) {
+  const vr = viewRadius(), S = levelScale(G.stage), a = rnd(TAU), d = anywhere ? Math.sqrt(rnd()) * vr * 1.3 : vr * rnd(1.02, 1.3), t = rnd();
+  m.x = G.cam.x + Math.cos(a) * d; m.y = G.cam.y + Math.sin(a) * d; m.vx = m.vy = 0; m.rot = rnd(TAU); m.sa = rnd(TAU); m.st = rnd(2);
+  m.kind = t < .52 ? 0 : t < .8 ? 1 : 2;                       // 0: 粒  1: 桿菌  2: ピントの外れた粒
+  m.r = (m.kind === 2 ? rnd(2.5, 6) : m.kind === 1 ? rnd(1.6, 3.4) : .5 + rnd() * rnd() * 2.2) * S; m.al = m.kind === 2 ? rnd(.16, .34) : rnd(.6, 1);
+  return m;
+}
+function updateMotes(dt) {
+  if (!G.motes || !G.motes.length) { G.motes = []; for (let i = 0; i < 170; i++) G.motes.push(spawnMote({}, true)); }
+  buildFlow();
+  const vr = viewRadius(), S = levelScale(G.stage), k = 1 - Math.exp(-dt * 14), sq = Math.sqrt(dt);
+  for (const m of G.motes) {
+    const f = flowAt(m.x, m.y, FLOW_TMP);
+    if (f.eaten || hyp(m.x - G.cam.x, m.y - G.cam.y) > vr * 1.4 || m.r < S * .3) { spawnMote(m, false); continue; }
+    m.vx = lerp(m.vx, f.x, k); m.vy = lerp(m.vy, f.y, k);
+    let sx = 0, sy = 0;
+    if (m.kind === 1) { m.st -= dt; if (m.st <= 0) { m.st = rnd(.4, 2.2); m.sa += rnd(-2.4, 2.4); } const sw = 9 * S; sx = Math.cos(m.sa) * sw; sy = Math.sin(m.sa) * sw; m.rot = m.sa; }   // 細菌は自分でも泳ぐ
+    const br = (m.kind === 2 ? 1.2 : 3.4) * S * sq / Math.sqrt(m.r / S);                                                             // ブラウン運動
+    m.x += (m.vx + sx) * dt + rnd(-1, 1) * br; m.y += (m.vy + sy) * dt + rnd(-1, 1) * br;
+    if (m.kind === 0) m.rot += rnd(-1, 1) * dt * 3;
+  }
+  // 藻や漂う内容物も流される
+  for (const q of G.plants) { const f = flowAt(q.x, q.y, FLOW_TMP); q.x += f.x * dt * .6; q.y += f.y * dt * .6; }
+  for (const c of G.chunks) { const f = flowAt(c.x, c.y, FLOW_TMP); c.x += f.x * dt * .8; c.y += f.y * dt * .8; }
+}
+
+/* ---------- 1フレーム ---------- */
+function update(dt) {
+  G.t += dt;
+  const p = G.player, ox = G.cam.x, oy = G.cam.y;
+  if (G.mode === 'play') { G.playT += dt; G.callCd -= dt; }
+  if (G.grow) updateGrow(dt);
+  updatePlayer(dt);
+  for (const c of G.creatures) if (c !== p) updateNPC(c, dt);
+  separate();
+  for (const q of G.plants) { q.x += q.vx * dt; q.y += q.vy * dt; }
+  for (const m of G.chunks) { m.life -= dt; m.x += m.vx * dt; m.y += m.vy * dt; m.vx *= .96; m.vy *= .96; }
+  updateClouds(dt); updateOrbs(dt); updateMotes(dt);
+  for (const f of G.fx) f.t += dt; G.fx = G.fx.filter(f => f.t < f.life);
+  populate(dt, false);
+  // カメラ
+  const lead = G.mode === 'title' ? 0 : p.R * 1.4, k = 1 - Math.exp(-dt * 4);
+  const off = G.mode === 'title' && G.W > 640 ? G.W * .2 / G.cam.zoom : 0;
+  G.cam.x = lerp(G.cam.x, p.x + Math.cos(p.a) * lead - off, k); G.cam.y = lerp(G.cam.y, p.y + Math.sin(p.a) * lead, k);
+  if (!G.grow) G.cam.zoom = lerp(G.cam.zoom, zoomFor(p.R), k);
+  G.cam.shake *= Math.exp(-dt * 9);
+  G.par.x += (G.cam.x - ox) * G.cam.zoom; G.par.y += (G.cam.y - oy) * G.cam.zoom;
+  // カーソル下の相手
+  G.hover = null;
+  if (G.mode === 'play' && G.ptr.active && !G.ptr.touch) { const w = toWorld(G.ptr.sx, G.ptr.sy); for (const c of G.creatures) if (c !== p && !c.dead && hitsBody(c, w.x, w.y, 4 / G.cam.zoom)) { G.hover = c; break; } }
+}
