@@ -247,8 +247,14 @@ function renderResult() {
   $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.deaths === 0, 'b.flawless');
 }
 /* 言語を切り替えたら、その場で作る表示を描き直す */
+function fillLangMenus() {
+  const auto = `<option value="auto">${esc(tt('lang.auto', { name: LANGS.find(l => l.code === browserLang()).name }))}</option>`;
+  const opts = auto + LANGS.map(l => `<option value="${l.code}" lang="${l.code}">${esc(l.name)}</option>`).join('');
+  const value = langFromHash() ? LANG : LANG_PREF;
+  document.querySelectorAll('select.lang').forEach(s => { s.innerHTML = opts; s.value = value; });
+}
 function onLangChange() {
-  UI.last = {}; muteLabel();
+  UI.last = {}; muteLabel(); fillLangMenus();
   if (G.mode === 'editor') renderParts();
   if (G.mode === 'result') renderResult();
   if (!G.res) $('rTitle').textContent = tt('res.h');

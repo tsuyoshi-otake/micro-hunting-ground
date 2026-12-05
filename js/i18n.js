@@ -43,6 +43,7 @@ const STR = {
   'key.hover': ['カーソルを重ねる', 'Hover', '悬停光标', '游標停留', '커서 올리기', 'Pasar el cursor', 'Passar o cursor'],
   'key.hover.d': ['相手の大きさ・食性・パーツを読む', 'Read a creature\'s size, diet and parts', '查看对方的大小、食性和部件', '查看對方的大小、食性和部件', '상대의 크기·식성·부품을 확인한다', 'Consulta el tamaño, la dieta y las partes de otro ser', 'Veja o tamanho, a dieta e as partes de outro ser'],
   'lang': ['言語', 'Language', '语言', '語言', '언어', 'Idioma', 'Idioma'],
+  'lang.auto': ['自動({name})', 'Auto ({name})', '自动({name})', '自動({name})', '자동({name})', 'Automático ({name})', 'Automático ({name})'],
 
   /* 画面上の表示 */
   'canvas': ['顕微鏡の視野。クマムシを操作して獲物を狩る', 'Microscope view. Steer a tardigrade and hunt prey', '显微镜视野。操控水熊虫捕猎', '顯微鏡視野。操控水熊蟲捕獵', '현미경 시야. 물곰을 조종해 먹이를 사냥한다', 'Vista del microscopio. Guía a un tardígrado y caza presas', 'Visão do microscópio. Guie um tardígrado e cace presas'],
@@ -198,14 +199,15 @@ const partDesc = id => tt('part.' + id + '.d');
 const spName = id => tt('sp.' + id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
 
+/* 言語の決め方: 共有リンクの #en など(その回だけ、保存しない) → メニューで選んだ言語 → 自動(ブラウザの言語設定) */
+let LANG_PREF = 'auto';
 function langFromHash() {
   const h = (location.hash || '').slice(1).toLowerCase(), L = LANGS.find(l => l.hash === h);
   return L ? L.code : null;
 }
-function detectLang() {
-  const fromHash = langFromHash(); if (fromHash) return fromHash;
-  try { const s = localStorage.getItem('mhg.lang'); if (s && LANGS.some(l => l.code === s)) return s; } catch (e) { /* 保存できない環境でも動く */ }
-  for (const raw of (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''])) {
+function browserLang() {
+  const list = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+  for (const raw of list) {
     const l = String(raw).toLowerCase();
     if (l.startsWith('ja')) return 'ja';
     if (l.startsWith('zh')) return /hant|-tw|-hk|-mo/.test(l) ? 'zh-Hant' : 'zh-Hans';
@@ -216,9 +218,13 @@ function detectLang() {
   }
   return 'en';
 }
+function loadLangPref() {
+  try { const s = localStorage.getItem('mhg.lang'); if (s === 'auto' || LANGS.some(l => l.code === s)) return s; } catch (e) { /* 保存できない環境でも動く */ }
+  return 'auto';
+}
 const FONTS_ADDED = {};
 let UIFONT = '"Zen Kaku Gothic New",sans-serif';
-function applyLang(code, save) {
+function applyLang(code) {
   const i = LANGS.findIndex(l => l.code === code); if (i < 0) return;
   LANG = code; LI = i;
   const root = document.documentElement;
@@ -232,19 +238,21 @@ function applyLang(code, save) {
   document.querySelectorAll('[data-i18n-aria]').forEach(e => e.setAttribute('aria-label', tt(e.dataset.i18nAria)));
   document.querySelectorAll('[data-i18n-title]').forEach(e => { e.title = tt(e.dataset.i18nTitle); });
   document.title = tt('title');
-  document.querySelectorAll('select.lang').forEach(s => { s.value = code; });
   UIFONT = getComputedStyle(root).getPropertyValue('--f-body').trim() || UIFONT;
-  if (save) {
-    try { localStorage.setItem('mhg.lang', code); } catch (e) { /* 保存できない環境でも動く */ }
-    try { history.replaceState(null, '', '#' + LANGS[i].hash); } catch (e) { /* URLを書き換えられない環境でも動く */ }
-  }
   if (typeof onLangChange === 'function') onLangChange();
 }
+/* メニューで選んだとき。'auto' ならブラウザの言語に戻し、URL の #言語 も消す */
+function setLangPref(pref) {
+  LANG_PREF = pref;
+  try { localStorage.setItem('mhg.lang', pref); } catch (e) { /* 保存できない環境でも動く */ }
+  try { history.replaceState(null, '', pref === 'auto' ? location.pathname + location.search : '#' + LANGS.find(l => l.code === pref).hash); } catch (e) { /* URLを書き換えられない環境でも動く */ }
+  applyLang(pref === 'auto' ? browserLang() : pref);
+}
 function initLang() {
-  document.querySelectorAll('select.lang').forEach(s => {
-    s.innerHTML = LANGS.map(l => `<option value="${l.code}" lang="${l.code}">${l.name}</option>`).join('');
-    s.addEventListener('change', () => applyLang(s.value, true));
-  });
-  addEventListener('hashchange', () => { const c = langFromHash(); if (c && c !== LANG) applyLang(c, true); });
-  applyLang(detectLang(), false);
+  LANG_PREF = loadLangPref();
+  document.querySelectorAll('select.lang').forEach(s => s.addEventListener('change', () => setLangPref(s.value)));
+  addEventListener('hashchange', () => { const c = langFromHash(); if (c && c !== LANG) applyLang(c); });
+  // 自動のときは、ブラウザの言語設定を変えるとその場で切り替わる
+  addEventListener('languagechange', () => { if (LANG_PREF === 'auto' && !langFromHash()) applyLang(browserLang()); });
+  applyLang(langFromHash() || (LANG_PREF === 'auto' ? browserLang() : LANG_PREF));
 }

@@ -94,6 +94,8 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 .keys dd{margin:0}
 @media (max-width:640px){#title{background:rgba(170,178,186,.86);align-items:flex-start}#gauge{width:calc(100% - 36px);bottom:66px}#scale{bottom:112px}#acts{left:16px;flex-direction:row;justify-content:flex-end;flex-wrap:wrap;align-items:center}.btn kbd{display:none}}
 @media (max-width:480px){.choices{grid-template-columns:1fr}}
+/* 指で操作する端末: ボタンを押しやすく、使えないキーの表示は隠す */
+@media (pointer:coarse){.btn,.btn.small{min-height:42px}.btn.small{padding:6px 12px}.step{width:36px;height:36px}select.lang{min-height:40px}.btn kbd,.keys dt.kb,.keys dd.kb{display:none}}
 
 #editor,#result,#pause{align-items:center;justify-content:center;background:rgba(170,178,186,.66);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .card{background:var(--paper);border:1px solid var(--ink);width:min(820px,100%);max-height:100%;overflow:auto;display:grid;grid-template-columns:minmax(210px,1fr) minmax(280px,1.3fr)}
@@ -165,9 +167,9 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
       </div>
       <dl class="keys">
         <dt data-i18n="key.move">マウス / タッチ</dt><dd data-i18n="key.move.d">ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
-        <dt>Space</dt><dd data-i18n="key.call.d">求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
-        <dt data-i18n="key.dash">クリック / Shift</dt><dd data-i18n="key.dash.d">ジェット噴射(ジェット装着時)</dd>
-        <dt data-i18n="key.hover">カーソルを重ねる</dt><dd data-i18n="key.hover.d">相手の大きさ・食性・パーツを読む</dd>
+        <dt class="kb">Space</dt><dd class="kb" data-i18n="key.call.d">求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
+        <dt class="kb" data-i18n="key.dash">クリック / Shift</dt><dd class="kb" data-i18n="key.dash.d">ジェット噴射(ジェット装着時)</dd>
+        <dt class="kb" data-i18n="key.hover">カーソルを重ねる</dt><dd class="kb" data-i18n="key.hover.d">相手の大きさ・食性・パーツを読む</dd>
       </dl>
     </div>
   </section>

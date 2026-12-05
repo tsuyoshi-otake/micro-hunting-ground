@@ -446,5 +446,6 @@ function update(dt) {
   G.par.x += (G.cam.x - ox) * G.cam.zoom; G.par.y += (G.cam.y - oy) * G.cam.zoom;
   // カーソル下の相手
   G.hover = null;
-  if (G.mode === 'play' && G.ptr.active && !G.ptr.touch) { const w = toWorld(G.ptr.sx, G.ptr.sy); for (const c of G.creatures) if (c !== p && !c.dead && hitsBody(c, w.x, w.y, 4 / G.cam.zoom)) { G.hover = c; break; } }
+  // 指で操作するときは、指を相手に重ねている間だけ出す
+  if (G.mode === 'play' && G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy); for (const c of G.creatures) if (c !== p && !c.dead && hitsBody(c, w.x, w.y, 4 / G.cam.zoom)) { G.hover = c; break; } }
 }
