@@ -294,6 +294,12 @@ const CR = (() => {
 
   /* ---------- 進行 ---------- */
   const uphill = (x, y) => Math.atan2(W.shoreF(x, y + 10) - W.shoreF(x, y - 10), W.shoreF(x + 10, y) - W.shoreF(x - 10, y));
+  // 水ぎわでの向き: 行きたい向きが水に入るなら、岸に沿う 2 つの向きのうち近い方へ変え、水に近いほど陸側へ寄せる
+  function shoreSteer(x, y, want, f) {
+    const up = uphill(x, y), t1 = up + Math.PI / 2, t2 = up - Math.PI / 2;
+    const tan = Math.cos(angd(t1, want)) >= Math.cos(angd(t2, want)) ? t1 : t2;
+    return tan + angd(tan, up) * Math.max(.15, Math.min(1, (45 - f) / 40));
+  }
   const angd = (a, b) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
   const SPEED = { sprawl: 135, balance: 178, upright: 108 };
   function ripple(x, y, s, amp, life) {
@@ -351,8 +357,15 @@ const CR = (() => {
       if (b.freeze > 0) { b.v = 0; continue; }
       const d = Math.hypot(b.x - p.x, b.y - p.y);
       let v = 28, want = (b.wa += (Math.random() - .5) * dt * 3);
-      if (d < 150 && !(S.dead > 0)) { want = Math.atan2(b.y - p.y, b.x - p.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; }
-      if (W.shoreF(b.x, b.y) < 40) want = uphill(b.x, b.y);   // 水に近づいたら、陸の高い方へ
+      const flee = d < 150 && !(S.dead > 0);
+      if (flee) { want = Math.atan2(b.y - p.y, b.x - p.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; }
+      // 水には入らない。逃げるときは岸に沿って走り、うろつくときは向きそのものを陸へ変える(水ぎわで行ったり来たりしない)
+      const fb = W.shoreF(b.x, b.y);
+      if (fb < 70) {
+        const ah = W.shoreF(b.x + Math.cos(want) * 30, b.y + Math.sin(want) * 30);
+        if (fb < 0) { want = uphill(b.x, b.y); v = Math.max(v, 60); }
+        else if (ah < 40 || fb < 40) { want = flee ? shoreSteer(b.x, b.y, want, fb) : uphill(b.x, b.y) + (Math.random() - .5) * .9; if (!flee) b.wa = want; }
+      }
       b.a += Math.max(-6 * dt, Math.min(6 * dt, angd(b.a, want)));
       b.v += (v - b.v) * (1 - Math.exp(-dt * 8));
       b.x += Math.cos(b.a) * b.v * dt; b.y += Math.sin(b.a) * b.v * dt; b.walk += b.v * dt / 30;
@@ -377,7 +390,7 @@ const CR = (() => {
     for (const q of S.preds) {
       q.cd -= dt; q.rest -= dt; q.stun -= dt; q.sick -= dt; q.flee -= dt;
       const home = W.HOME, safe = Math.hypot(p.x - home.x, p.y - home.y) < 62 + 90;
-      const targets = [p, ...S.kin].filter(o => o === p ? !(S.dead > 0) && S.inv <= 0 && !safe : true);
+      const targets = [p, ...S.kin].filter(o => (o === p ? !(S.dead > 0) && S.inv <= 0 && !safe : true) && W.shoreF(o.x, o.y) >= 10);   // 水の中の相手は狙わない
       let tgt = null, td = 1e9; for (const o of targets) { const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < td) { td = d; tgt = o; } }
       const seeR = tgt === p && S.hideT > 0 ? 110 : 440;
       const can = tgt && q.rest <= 0 && q.sick <= 0 && q.stun <= 0;
@@ -386,9 +399,11 @@ const CR = (() => {
       let want = q.wa, v = 40;
       if (q.stun > 0) v = 0;
       else if (q.flee > 0 || (q.sick > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 480)) { want = Math.atan2(q.y - p.y, q.x - p.x); v = q.flee > 0 ? 120 : 70; }
+      else if (q.state === 'chase' && tgt && W.shoreF(tgt.x, tgt.y) < 10) { q.state = 'roam'; q.rest = 2.5; q.wa = uphill(q.x, q.y); want = q.wa; }   // 水に逃げこまれたらあきらめる
       else if (q.state === 'chase' && tgt) { want = Math.atan2(tgt.y - q.y, tgt.x - q.x); v = 150; }
       else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0 || q.sick > 0) v = 20; }
-      { const ax = q.x + Math.cos(q.a) * 120, ay = q.y + Math.sin(q.a) * 120; if (W.shoreF(ax, ay) < 30) want = uphill(ax, ay); }   // 大きな肉食は水に入らない
+      { const ax = q.x + Math.cos(want) * 120, ay = q.y + Math.sin(want) * 120, fq = W.shoreF(q.x, q.y);   // 大きな肉食は水に入らない
+        if (W.shoreF(ax, ay) < 30 || fq < 40) { want = q.flee > 0 || q.sick > 0 ? shoreSteer(q.x, q.y, want, fq) : uphill(q.x, q.y) + (Math.random() - .5) * .6; if (q.state !== 'chase') q.wa = want; } }
       q.a += Math.max(-2.4 * dt, Math.min(2.4 * dt, angd(q.a, want)));
       q.v += (v - q.v) * (1 - Math.exp(-dt * 3));
       q.x += Math.cos(q.a) * q.v * dt; q.y += Math.sin(q.a) * q.v * dt;
