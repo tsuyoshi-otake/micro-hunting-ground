@@ -8,6 +8,8 @@ const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * DNA_PER_FO
 const dnaFree = () => dnaTotal() - partCost(G.build);
 
 const PL = () => PLAYABLE[G.species] || PLAYABLE.tardi;
+/* 泳ぐ速さ(1秒に体の半径の何倍ぶん進むか)。スピード1で約2.3、5で約5.3。移動パーツがないとかろうじて動ける程度 */
+const swimSpeed = sp => sp > 0 ? 1.5 + .75 * sp : .9;
 function newGame(species, keep) {
   Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
   G.species = PLAYABLE[species] ? species : 'tardi';
@@ -18,7 +20,7 @@ function newGame(species, keep) {
   const p = G.player = mkCreature(G.species, 0, 0, { R: STAGES[G.stage].R, exact: true, build: G.build, a: -.4 });
   p.isPlayer = true; p.showParts = true; p.maxHp = p.hp = PL().hp; p.inv = 4; p.v = 0; p.latch = null; p.biteCd = 0; p.sndT = 0; p.globT = 0;
   G.creatures.push(p);
-  G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * 4;
+  G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * swimSpeed(1);
   populate(0, true);
 }
 
@@ -138,8 +140,8 @@ function updatePlayer(dt) {
   else if (kx || ky) { want = Math.atan2(ky, kx); thr = 1; }
   else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y), mo = mouthOf(p), reach = hyp(mo.x - p.x, mo.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - reach * .9) / (p.R * .9), 0, 1); }
   const sp = speedPts(p.build, G.species);
-  let vmax = p.R * (sp > 0 ? 3.4 + .7 * sp : 1.1) * PL().slow, turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
-  G.pSpeed = p.R * (3.4 + .7 * Math.max(1, sp));
+  let vmax = p.R * swimSpeed(sp) * PL().slow, turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
+  G.pSpeed = p.R * swimSpeed(Math.max(1, sp));
   p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
   vmax *= 1 - mossDrag(p) * p.onMoss;
   if (p.onMoss > .8 && G.mode === 'play' && G.playT > 6) hintOnce('moss', '', tt('toast.moss.d'));
