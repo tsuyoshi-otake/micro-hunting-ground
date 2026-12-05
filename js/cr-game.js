@@ -293,6 +293,8 @@ const CR = (() => {
       const sc = base.map((v, i) => v + (sand[i] - v) * hideK * .8); sc[0] += (p.hurt || 0) * .3;
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, R.slTex); gl.uniform1i(P.post.u.uSl, 1);
       gl.uniform3fv(P.post.u.uSlCol, sc); gl.uniform2f(P.post.u.uSlPx, 1 / R.slw, 1 / R.slh);
+      // ゼリーの影は、ゼリーの場を日と反対へずらしたもの(高さ 12 くらいの丸い山として)
+      gl.uniform2f(P.post.u.uSlSh, -12 * .52 / .58 / (2 * hw), 12 * .62 / .58 / (2 * hh));
       gl.activeTexture(gl.TEXTURE0);
     } gl.uniform2f(P.post.u.uR, R.sw, R.sh); gl.uniform1f(P.post.u.uTime, T); gl.uniform1f(P.post.u.uSS, R.SS);
     gl.bindVertexArray(R.vaoQuad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

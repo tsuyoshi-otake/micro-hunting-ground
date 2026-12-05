@@ -201,7 +201,7 @@ void main() {
     vec3 nl = normalize(vec3(u / (rx * rx), v / (ry * ry), w / max(hz, .01)));
     n = vec3(nl.x * ca - nl.y * sa, nl.x * sa + nl.y * ca, nl.z);
   }
-  vec3 alb = v2.rgb; float gloss = .1, sss = 0., bumpK = 0., wetS = 0.;
+  vec3 alb = v2.rgb; float gloss = .1, sss = 0., bumpK = 0., wetS = 0., eyeK = 0.;
   vec2 P = vec2(v2.w + u, v + v3.y);         // 体に沿った座標(模様が体に貼りつく)
   float lat = abs(P.y) / max(v3.w, 1.);
   if (mat < 10.5) {                          // 両生類のような皮ふ。模様は細胞ステージの生き物の名残で変わる
@@ -211,7 +211,7 @@ void main() {
     else if (vv < 2.5) { if (h21(P * .7 + 3.) > .84) alb *= .55; if (h21(P * .7 + 9.) > .9) alb *= 1.25; bandK = .5; }    // ゾウリムシ: 細かい斑点
     else if (vv < 3.5) { alb *= 1. - smoothstep(.5, .85, sin(P.x / 24. + v3.x)) * .5 * (1. - smoothstep(.75, 1., lat)); } // ディディニウム: 横縞
     else if (vv < 4.5) { alb *= 1. - smoothstep(.55, .25, wor(P / 34. + v3.x).x) * .38; bandK = .3; }                    // アメーバ: 大きなにじみ
-    else { alb *= .88 + .2 * vn(P / 2.6 + v3.x) + .08 * fbm(P / 20., 2); bandK = .25; sss = .85; }                       // クマムシの子孫: 細かな粒の、透けるような外皮(うろこはない)
+    else { alb *= .9 + .14 * vn(P / 2.6 + v3.x) + .1 * fbm(P / 26., 2); bandK = 0.; sss = .9; }                       // クマムシの子孫: 細かな粒の、透けるような外皮(うろこはない)
     float band = smoothstep(.5, .66, lat) * smoothstep(.98, .8, lat);
     alb = mix(alb, vec3(.58, .50, .28), band * (1. - v3.z) * bandK);
     if (h21(P * 1.1 + 5.) > .93) alb += .1;
@@ -223,10 +223,21 @@ void main() {
     alb *= .9 + .25 * fbm(P / 8., 2);
     if (v3.z >= 3.) alb = mix(alb, vec3(.62, .54, .40), .8);
     gloss = .55; sss = .5; bumpK = .7;
-  } else if (mat < 12.5) {                   // 目
-    float rad = sqrt(r2);
-    alb = rad < .42 ? vec3(.02) : (rad > .86 ? vec3(.10, .09, .07) : v2.rgb * (.75 + .4 * vn(vd * 3.)));
-    gloss = 1.4;
+  } else if (mat < 12.5) {                   // 目: 虹彩(または白目)・放射状の筋・ふちの暗い輪・瞳。角膜の照りは、あとで光として足す
+    // v3.z = 瞳の形(0 丸、1 前後に長い、2 縦の切れ目、3 まんが風の白目に黒目)、v3.w = 瞳の大きさ
+    float pt = v3.z, ps = v3.w > 0. ? v3.w : .38, rad = sqrt(r2);
+    vec2 d = e - vec2(pt > 2.5 ? .2 : .1, 0.);                          // 瞳は少し前(進む向き)を見る
+    vec2 sc = pt < .5 ? vec2(1.) : pt < 1.5 ? vec2(.72, 1.22) : pt < 2.5 ? vec2(2.8, .78) : vec2(1.);
+    float pr = length(d * sc), aa = max(fwidth(pr), .015) * 1.2;
+    vec3 iris = v2.rgb;
+    if (pt < 2.5) {
+      iris *= .72 + .42 * vn(vec2(atan(d.y, d.x) * 5.5, pr * 3.) + v3.x * 7.);
+      iris *= mix(1.25, .75, smoothstep(.25, .9, rad));
+      iris = mix(iris, iris * .3, smoothstep(.74, .97, rad));
+    } else iris *= 1. - .14 * smoothstep(.55, 1., rad);
+    alb = mix(iris, vec3(.012), 1. - smoothstep(ps - aa, ps + aa, pr));
+    alb *= mix(1., .55, smoothstep(.9, 1., rad));                         // まぶたとの境の影
+    gloss = 0.; eyeK = 1.;
   } else if (mat < 13.5) { gloss = .45; sss = .15; }       // とげ・爪
   else if (mat < 14.5) { gloss = .9; sss = .3; }           // 発電器官
   else if (mat < 15.5) { gloss = .75; sss = .2; }          // 毒腺の斑点
@@ -281,6 +292,7 @@ void main() {
   vec3 hv = normalize(SUN + vec3(0, 0, 1));
   float spec = pow(max(dot(n, hv), 0.), 10. + gloss * 260.) * (.03 + gloss * .6) * sh;
   vec3 col = alb * (SUNC * dif * sh + SKYC * (.55 + .45 * n.z) * ao) + spec * SUNC * 1.3;
+  if (eyeK > 0.) { float ce = max(dot(n, hv), 0.); col += SUNC * (pow(ce, 700.) * 7. + pow(ce, 45.) * .12) * sh + SKYC * .12 * pow(1. - n.z, 2.); }   // ぬれた角膜の、鋭い照りと空の映りこみ
   col += sss * pow(clamp(1. - n.z, 0., 1.), 1.5) * vec3(.30, .14, .07) * .6 * sh;
   if (mat > 13.5 && mat < 14.5) col += vec3(.30, .55, .75) * (.55 + .45 * sin(uTime * 15. + v3.x * 3.)) * .7;
   float amb = clamp(lum(alb * SKYC * (.55 + .45 * n.z) * ao) / max(lum(col), 1e-3), 0., 1.);
@@ -484,13 +496,15 @@ void main() { vec2 w = p0.xy + aC * p0.z * 1.8; vL = aC * 1.8; vW = p0.w;
   const SLF_FS = `#version 300 es
 precision highp float;
 in vec2 vL; flat in float vW; out vec4 o;
-void main() { float d2 = dot(vL, vL); o = vec4(vW * exp(-d2 * 2.), 0., 0., 1.); }`;
+void main() { float d2 = dot(vL, vL);
+  if (vW < 0.) { o = vec4(0., 1. - smoothstep(.86, 1., sqrt(d2)), 0., 1.); return; }   // 重みが負: ゼリーをかぶせない所(表面の目)
+  o = vec4(vW * exp(-d2 * 2.), 0., 0., 1.); }`;
 
   /* --- 仕上げ: 明部を丸め、にじみ、周辺の色ずれと減光、粒状感 --- */
   const POST_FS = `#version 300 es
 precision highp float;
 in vec2 vUV; uniform sampler2D uS; uniform vec2 uR; uniform float uTime, uSS; out vec4 o;
-uniform sampler2D uSl; uniform float uSlOn; uniform vec3 uSlCol; uniform vec2 uSlPx;
+uniform sampler2D uSl; uniform float uSlOn; uniform vec3 uSlCol; uniform vec2 uSlPx, uSlSh;
 const vec3 SUN = normalize(vec3(-.52, -.62, .58));
 float hh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 tone(vec3 c) { c = 1. - exp(-c * 1.25); c = pow(c, vec3(.92)); c = clamp((c - .5) * 1.07 + .5, 0., 1.); return c; }
@@ -503,7 +517,10 @@ vec3 smp(vec2 uv) {
 vec3 smpS(vec2 uv) {
   vec3 c = smp(uv);
   if (uSlOn < .5) return c;
-  float F = texture(uSl, uv).r;
+  // ゼリーの影: 光をよく通すので、薄く、やわらかく、ほんのり色がつく(場を、日の向きにずらして読む)
+  vec3 shk = 1. - smoothstep(.12, .55, texture(uSl, uv + uSlSh).r) * .3 * (1. - uSlCol * .55);
+  c *= shk;
+  vec2 FM = texture(uSl, uv).rg; float F = FM.x;
   if (F < .12) return c;
   float fx = texture(uSl, uv + vec2(uSlPx.x, 0.)).r - texture(uSl, uv - vec2(uSlPx.x, 0.)).r;
   float fy = texture(uSl, uv + vec2(0., uSlPx.y)).r - texture(uSl, uv - vec2(0., uSlPx.y)).r;
@@ -511,7 +528,8 @@ vec3 smpS(vec2 uv) {
   float m = smoothstep(TH - .015, TH + .02, F), th = clamp((F - TH) * 1.5, 0., 1.);
   float gk = 5. * exp(-max(F - TH, 0.) * 2.4);                      // 中ほど平らに、ふちほど急に(盛り上がったゼリーの形)
   vec3 n = normalize(vec3(-fx * gk, fy * gk, 1.));                  // 画面の上は、世界の -y
-  vec3 bg = smp(uv + vec2(fx, fy) * (.04 + .05 * th));              // ふちほど強く曲がる(中央へ寄せて読むので、拡大して見える)
+  vec2 ruv = uv + vec2(fx, fy) * (.04 + .05 * th) * (gk / 5.);
+  vec3 bg = smp(ruv) * (1. - smoothstep(.12, .55, texture(uSl, ruv + uSlSh).r) * .3 * (1. - uSlCol * .55));   // ふちほど強く曲がる(中央へ寄せて読むので、拡大して見える)。中ほどはゆがめない
   vec3 thru = bg * mix(vec3(1.), uSlCol * 1.5, .2 + .45 * th) * (1. - .08 * th);
   float dif = max(dot(n, SUN), 0.);
   vec3 Rv = reflect(vec3(0., 0., -1.), n); float rs = max(dot(Rv, SUN), 0.);
@@ -519,7 +537,7 @@ vec3 smpS(vec2 uv) {
   float fres = pow(1. - n.z, 1.4);
   vec3 jel = thru + uSlCol * (.10 + .22 * dif) * (.6 + .4 * th) + uSlCol * .12 * th + vec3(1., .98, .95) * spec + uSlCol * fres * .55 + vec3(.9, .95, 1.) * fres * .2;   // 中で散った光で、ほんのり明るい
   jel *= 1. - .22 * smoothstep(.05, .5, 1. - n.z) * (1. - th);    // ふちの、厚みが急に変わる所は少し暗い
-  return mix(c, jel, m);
+  return mix(c, jel, m * (1. - clamp(FM.y, 0., 1.)));   // 表面の目には、ゼリーをかぶせない
 }
 void main() {
   vec2 c = vUV - .5;
