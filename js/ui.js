@@ -21,7 +21,7 @@ function render() {
   for (const m of G.chunks) if (seen(m)) drawChunk(m, px);
   const list = G.creatures.filter(c => c !== p && seen(c)).sort((a, b) => (a.dead ? 1 : 0) !== (b.dead ? 1 : 0) ? (b.dead ? 1 : 0) - (a.dead ? 1 : 0) : b.R - a.R);
   for (const c of list) drawCreature(c, px);
-  if (!p.dead) p.fade = p.inv > 0 && G.mode === 'play' ? .6 + .4 * Math.sin(G.t * 22) : undefined;
+  if (!p.dead) p.fade = p.engulf ? .5 + .12 * Math.sin(G.t * 7) : p.inv > 0 && G.mode === 'play' ? .6 + .4 * Math.sin(G.t * 22) : undefined;
   if (!p.dead || p.fade > 0) drawCreature(p, px);
   for (const o of G.orbs) drawOrb(o, px);
   for (const f of G.fx) drawFx(f, px);
@@ -134,7 +134,7 @@ function hud() {
   const c = G.hover, tip = $('tip');
   if (c) {
     const cl = classOf(c), meat = eatsMeat(p.build), herb = c.sp.diet === 'herb', parts = Object.keys(c.has).map(partName).join(tt('tip.sep')) || tt('tip.none');
-    const hint = cl === 3 ? (herb ? 'tip.huge.herb' : 'tip.huge.carn') : cl === 2 ? (herb ? 'tip.big.herb' : 'tip.big.carn') : meat ? (cl === 0 ? 'tip.small.meat' : 'tip.mid.meat') : (herb ? 'tip.harmless' : 'tip.rival');
+    const hint = c.sp.lurk && c.R / p.R > 1.25 ? 'tip.lurk' : cl === 3 ? (herb ? 'tip.huge.herb' : 'tip.huge.carn') : cl === 2 ? (herb ? 'tip.big.herb' : 'tip.big.carn') : meat ? (cl === 0 ? 'tip.small.meat' : 'tip.mid.meat') : (herb ? 'tip.harmless' : 'tip.rival');
     setHTML('tip', `<b>${esc(spName(c.sp.id))}</b> ${esc(tt('tip.kind', { cls: className(cl), diet: dietName(c.sp.diet) }))}<br>${esc(tt('tip.parts', { list: parts }))}<br>${esc(tt(hint))}`);
   }
   tip.classList.toggle('on', !!c);
@@ -233,6 +233,7 @@ function togglePause() {
 }
 function toTitle() {
   document.body.classList.remove('playing'); show('pause', false); show('result', false); show('editor', false); show('title', true);
+  clearTimeout(toastTimer); $('toast').classList.remove('on');
   newGame(G.species || 'tardi'); G.mode = 'title';
 }
 $('bPause').addEventListener('click', togglePause);

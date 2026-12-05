@@ -3,13 +3,16 @@
 const fx = o => { o.t = 0; G.fx.push(o); return o; };
 const eatsMeat = b => b.mouth === 'stylet' || b.mouth === 'pump';
 const eatsPlant = b => b.mouth === 'filter' || b.mouth === 'pump';
-const DNA_PER_FOOD = 1;
-const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * DNA_PER_FOOD));
+/* DNA は食べた量だけ増える。上限は最後の段階に入るころに届く */
+const DNA_PER_FOOD = 1, DNA_MAX = 140;
+const dnaTotal = () => Math.min(DNA_MAX, START_DNA + Math.floor(G.total * DNA_PER_FOOD));
 const dnaFree = () => dnaTotal() - partCost(G.build);
 
 const PL = () => PLAYABLE[G.species] || PLAYABLE.tardi;
 /* 泳ぐ速さ(1秒に体の半径の何倍ぶん進むか)。スピード1で約2.3、5で約5.3。移動パーツがないとかろうじて動ける程度 */
 const swimSpeed = sp => sp > 0 ? 1.5 + .75 * sp : .9;
+/* ほかの生き物の速さの基準。自分の移動パーツの伸びの6割だけついてくるので、速くなるほど追いつきやすく逃げやすい */
+const worldSpeed = sp => STAGES[G.stage].R * swimSpeed(1 + (Math.max(1, sp) - 1) * .6);
 function newGame(species, keep) {
   Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
   G.species = PLAYABLE[species] ? species : 'tardi';
@@ -20,7 +23,7 @@ function newGame(species, keep) {
   const p = G.player = mkCreature(G.species, 0, 0, { R: STAGES[G.stage].R, exact: true, build: G.build, a: -.4 });
   p.isPlayer = true; p.showParts = true; p.maxHp = p.hp = PL().hp; p.inv = 4; p.v = 0; p.latch = null; p.biteCd = 0; p.sndT = 0; p.globT = 0;
   G.creatures.push(p);
-  G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * swimSpeed(1);
+  G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * swimSpeed(1); G.ref = worldSpeed(1);
   populate(0, true);
 }
 
@@ -81,7 +84,7 @@ function kill(c, how, by) {
 }
 function killPlayer() {
   const p = G.player; if (p.dead) return;
-  releaseLatch(); p.dead = true; p.fade = 1; p.respawn = 1.9; p.hp = 0; G.deaths++; SFX.play('die');
+  releaseLatch(); p.engulf = null; p.dead = true; p.fade = 1; p.respawn = 1.9; p.hp = 0; G.deaths++; SFX.play('die');
   toast(tt('toast.eaten'), tt('toast.eaten.d'));
 }
 function respawn() {
@@ -141,13 +144,14 @@ function updatePlayer(dt) {
   else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y), mo = mouthOf(p), reach = hyp(mo.x - p.x, mo.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - reach * .9) / (p.R * .9), 0, 1); }
   const sp = speedPts(p.build, G.species);
   let vmax = p.R * swimSpeed(sp) * PL().slow, turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
-  G.pSpeed = p.R * swimSpeed(Math.max(1, sp));
+  G.pSpeed = p.R * swimSpeed(Math.max(1, sp)); G.ref = worldSpeed(sp);
   p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
-  vmax *= 1 - mossDrag(p) * p.onMoss;
-  if (p.onMoss > .8 && G.mode === 'play' && G.playT > 6) hintOnce('moss', '', tt('toast.moss.d'));
+  vmax *= mossMul(p, p.onMoss);
+  if (p.onMoss > .8 && G.mode === 'play' && G.playT > 4) hintOnce('moss', '', tt(p.sp.chain === 'tardi' ? 'toast.moss.tardi.d' : 'toast.moss.d'));
   if (p.latch) { vmax *= .4; turn *= .5; }
   if (p.stun > 0 || G.grow) thr = 0;
   if (p.dashT > 0) { vmax *= 2.5; thr = 1; }
+  if (p.engulf) vmax *= struggle(p, thr, dt);
   const diff = angDiff(p.a, want);
   if (thr > 0) p.a += clamp(diff, -turn * dt, turn * dt);
   const tv = vmax * thr * (.3 + .7 * Math.max(0, Math.cos(diff)));
@@ -163,6 +167,39 @@ function updatePlayer(dt) {
   if (b.poison && p.pcd <= 0) for (const c of G.creatures) if (!c.dead && c.state === 'chase' && c.target === p && hyp(c.x - p.x, c.y - p.y) < p.R * 4 + c.R) { emitPoison(p, p.R * 4.4 * (b.poison > 1 ? 1.4 : 1), b.poison); p.pcd = 5; break; }
   if (b.electric && p.ecd <= 0) for (const c of G.creatures) if (c !== p && c !== G.mate && !c.dead && !c.held && c.R / p.R > .5 && !c.has.electric && hyp(c.x - p.x, c.y - p.y) < p.R * 2.3 + c.R) { shock(p, p.R * 3.4); p.ecd = [6, 3, .3][b.electric - 1]; break; }
 }
+/* アメーバに包みこまれている間。泳ぎ続けると抜け出せる。そのあいだ少しずつ消化される */
+function struggle(p, thr, dt) {
+  const h = p.engulf;
+  if (!h || h.dead || G.grow || G.mode !== 'play') { p.engulf = null; return 1; }
+  p.engT -= dt; if (p.engT <= 0) { p.engT = 1.15; p.inv = 0; damage(p, 1, h); if (p.dead) return 0; }
+  p.esc += dt * thr * (p.dashT > 0 ? 3 : 1);
+  const k = 1 - Math.exp(-dt * 1.6); p.x += (h.x - p.x) * k * .35; p.y += (h.y - p.y) * k * .35;
+  if (p.esc >= 1.25) {
+    const r = h.R * amoebaR(h, p.a) + p.R * 1.2;
+    p.x = h.x + Math.cos(p.a) * r; p.y = h.y + Math.sin(p.a) * r; p.engulf = null; p.inv = 1.4; h.rest = 3.5; h.reach = 0;
+    knock(p, h, p.R * 6); SFX.play('dash'); fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .5, r1: p.R * 2.6, life: .6, w: 2 });
+    return 1;
+  }
+  return .3;
+}
+function engulf(c, o) {
+  const p = G.player;
+  fx({ k: 'ring', x: o.x, y: o.y, r0: o.R * .3, r1: o.R * 1.6, life: .5, col: '120,110,96', w: 2 });
+  if (o === p) {
+    if (p.R / c.R < .5) { p.hp = 0; G.cam.shake = 14; killPlayer(); p.fade = .25; c.rest = 2; return; }
+    releaseLatch(); p.engulf = c; p.engT = .3; p.esc = 0; G.cam.shake = 8; SFX.play('bite');
+    hintOnce('engulf', tt('toast.engulf'), tt('toast.engulf.d'));
+    return;
+  }
+  if (p.latch === o) releaseLatch();
+  o.inside = c; o.ix = o.x - c.x; o.iy = o.y - c.y; o.state = 'inside'; o.target = null; SFX.play('eat');
+}
+/* o の体が c(アメーバ)の輪郭に触れているか。節のある体は節ごとに調べる */
+const bodyTouch = (c, o, pad) => {
+  const at = (x, y, r) => hyp(x - c.x, y - c.y) < c.R * amoebaR(c, Math.atan2(y - c.y, x - c.x)) + r;
+  if (o.nodes) { const w = (o.sp.chain === 'tardi' ? .78 : .45) * o.R * pad * 1.3; for (const n of o.nodes) if (at(n.x, n.y, w)) return true; return false; }
+  return at(o.x, o.y, o.R * pad);
+};
 function feed(p, dt) {
   const b = p.build, m = mouthOf(p);
   // 吸っている最中
@@ -182,9 +219,11 @@ function feed(p, dt) {
     return;
   }
   p.sucking = false; p.jab = Math.max(0, p.jab - dt * 5);
+  if (p.engulf) return;
   if (eatsMeat(b) && p.biteCd <= 0) for (const v of G.creatures) {
-    if (v === p || v === G.mate || v.dead || v.held) continue;
-    if (!hitsBody(v, m.x, m.y, p.R * .12)) continue;
+    if (v === p || v === G.mate || v.dead || v.held || v.inside) continue;
+    if (v.sp.lurk && p.R / v.R < .8) continue;   // 大きなアメーバは刺しても跳ね返らない。触れれば包みこまれる
+    if (!hitsBody(v, m.x, m.y, p.R * .12) && !(G.species === 'amoeba' && v.R / p.R < 1.35 && bodyTouch(p, v, .25))) continue;
     const ratio = v.R / p.R;
     if (ratio >= 2.6) break;
     p.jab = 1; SFX.play('pierce');
@@ -210,19 +249,26 @@ function feed(p, dt) {
 }
 
 /* ---------- ほかの生き物 ---------- */
+/* 目のない生き物(sense 'touch')は、相手が水を揺らす強さで気づく。ゆっくり近づけば、ぶつかる寸前まで気づかない */
+function senseR(c, o, base) {
+  if (c.sp.sense !== 'touch') return base;
+  const v = Math.abs(o.v || 0) + hyp(o.vx || 0, o.vy || 0) * .5 + (o.dashT > 0 ? o.R * 4 : 0), vn = clamp(v / (o.R * 2.6), 0, 1);
+  return Math.max(c.R, o.R) * (.7 + 3.3 * vn) * (c.target === o ? 1.8 : 1);
+}
 function decide(c) {
   const p = G.player, play = G.mode === 'play' && !p.dead && !G.grow, pR = p.R;
   const sight = Math.max(c.R * 6, pR * 9);
   let threat = null, td = 1e9, food = null, fd = 1e9;
-  const meat = c.sp.diet !== 'herb';
+  const meat = c.sp.diet !== 'herb', isLurk = c.sp.lurk;
   for (const o of G.creatures) {
-    if (o === c || o.dead || o === G.mate || c === G.mate) continue;
+    if (o === c || o.dead || o === G.mate || c === G.mate || o.inside) continue;
     if (o.isPlayer && !play) continue;
     const d = hyp(o.x - c.x, o.y - c.y) - o.R; if (d > sight) continue;
     const ratio = o.R / c.R;
     const oMeat = o.isPlayer ? eatsMeat(o.build) : o.sp.diet !== 'herb';
-    if (oMeat && (ratio >= 1.35 || (o.isPlayer && ratio > .74 && !meat)) && d < td && d < Math.max(c.R, o.R) * 4.5) { threat = o; td = d; }
-    if (meat && !o.held && ratio <= .96 && ratio > .2 && c.rest <= 0 && !(o.isPlayer && (c.R / pR >= 2.6 || p.inv > 0))) { const w = o.isPlayer ? d * .7 : d; if (w < fd) { food = o; fd = w; } }
+    if (oMeat && !o.sp.lurk && (ratio >= 1.35 || (o.isPlayer && ratio > .74 && !meat)) && d < td && d < senseR(c, o, Math.max(c.R, o.R) * 4.5)) { threat = o; td = d; }
+    if (isLurk) { if (!o.held && ratio <= .8 && ratio > .12 && c.rest <= 0 && !(o.isPlayer && p.inv > 0) && d < c.R * 1.5 && d < fd) { food = o; fd = d; } continue; }
+    if (meat && !o.held && ratio <= .96 && ratio > .2 && c.rest <= 0 && !(o.isPlayer && (c.R / pR >= 2.6 || p.inv > 0)) && d < senseR(c, o, sight)) { const w = o.isPlayer ? d * .7 : d; if (w < fd) { food = o; fd = w; } }
   }
   if (c.sp.diet !== 'carn' && !food) for (const q of G.plants) { const d = hyp(q.x - c.x, q.y - c.y); if (d < sight && d < fd) { food = q; fd = d; } }
   c.mossT = mossAt(c.x, c.y, c.R * .4) ? 1 : 0;
@@ -230,53 +276,95 @@ function decide(c) {
   if (c.flinch > 0 && c.fleeFrom) { c.state = 'flee'; c.target = c.fleeFrom; }
   else if (c.flee > 0 && play) { c.state = 'flee'; c.target = p; }
   else if (threat) { c.state = 'flee'; c.target = threat; }
-  else if (food) { c.state = food.cells ? 'graze' : 'chase'; c.target = food; }
+  else if (food) { c.state = isLurk ? 'reach' : food.cells ? 'graze' : 'chase'; c.target = food; }
   else { c.state = 'wander'; c.target = null; }
+  if (c.state === 'flee' && c.target === p && was !== 'flee' && c.sp.ar && eatsMeat(p.build)) hintOnce('sneak', '', tt('toast.sneak.d'));
   if (c.state === 'chase' && c.target === p && !(was === 'chase' && wasT === p)) { c.chaseT = 0; hintOnce('chase', tt('toast.chase'), tt('toast.chase.d')); const m = mouthOf(c); SFX.play('alert'); for (let i = 0; i < 2; i++) fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .2, r1: c.R * (1 + i * .6), life: .5 + i * .2, col: '150,40,30', w: 2 }); }
 }
+/* 回避反応: 前端が何かに当たると、繊毛を逆に打って後ずさりし、向きを変えてから泳ぎ直す */
+function startAR(c) { if (!c.sp.ar || c.arT > 0 || (c.arCd || 0) > 0 || c.held || c.inside || c.stun > 0) return; c.arT = .62; c.arTurn = (rnd() < .5 ? -1 : 1) * rnd(1.3, 2.5); }
+const AR_TURN = .24;
 function updateNPC(c, dt) {
   const p = G.player, pR = STAGES[G.stage].R;
   c.t += dt * (c.stun > 0 ? .15 : 1);
   if (c.dead) { c.fade -= dt / 14; c.x += c.vx * dt; c.y += c.vy * dt; c.vx *= .98; c.vy *= .98; c.a += dt * .1; if (c.nodes) updateChain(c); return; }
+  // アメーバの中で消化されている
+  if (c.inside) {
+    const h = c.inside;
+    if (h.dead || h.held) { c.inside = null; c.fade = undefined; c.flee = 2; }
+    else {
+      const k = 1 - Math.exp(-dt * .7); c.ix *= 1 - k * .6; c.iy *= 1 - k * .6; c.x = h.x + c.ix; c.y = h.y + c.iy; c.a += dt * .4;
+      c.fill -= dt / 3.2; c.fade = .3 + .5 * clamp(c.fill, 0, 1); if (c.nodes) updateChain(c);
+      if (c.fill <= 0) kill(c, 'eaten', h);
+      return;
+    }
+  }
   if (c.held) {
     const h = c.held, m = mouthOf(h); c.wig = Math.sin(G.t * 34) * .09 * c.fill; c.a = h.a + c.heldRel + c.wig;
     if (c.nodes) { c.x = m.x - Math.cos(c.a) * c.sp.hOff * c.R * .6; c.y = m.y - Math.sin(c.a) * c.sp.hOff * c.R * .6; updateChain(c); }
     else { c.x = m.x + Math.cos(h.a) * c.R * .78; c.y = m.y + Math.sin(h.a) * c.R * .78; }
     return;
   }
-  c.wig = 0; c.cd -= dt; c.rest -= dt; c.flinch -= dt; c.pcd -= dt; c.ecd -= dt; c.dashT -= dt; c.dashCd -= dt; if (c.flee > 0) c.flee -= dt;
+  c.wig = 0; c.cd -= dt; c.rest -= dt; c.flinch -= dt; c.pcd -= dt; c.ecd -= dt; c.dashT -= dt; c.dashCd -= dt; c.arCd = (c.arCd || 0) - dt; if (c.flee > 0) c.flee -= dt;
   if (c.stun > 0) { c.stun -= dt; return; }
   if (c === G.mate) { updateMate(c, dt); return; }
   c.think -= dt; if (c.think <= 0) { c.think = .22 + rnd(.16); decide(c); }
-  const sf = clamp(Math.sqrt(c.R / pR), .7, 1.5), ref = G.pSpeed * (pR / p.R);
+  const sp = c.sp, sf = clamp(Math.sqrt(c.R / pR), .7, 1.5), ref = G.ref || G.pSpeed;
+  if (sp.swim === 'spiral') c.a -= c.wob || 0;   // らせん泳ぎの揺れを除いた向きで舵を切る
   let want = c.a, v = 0; const t = c.target;
-  if (c.state === 'flee' && t) { want = Math.atan2(c.y - t.y, c.x - t.x) + Math.sin(c.t * 3) * .4; v = ref * c.sp.spd * Math.min(1, sf); }
+  if (c.state === 'flee' && t) { want = Math.atan2(c.y - t.y, c.x - t.x) + Math.sin(c.t * 3) * .4; v = ref * sp.spd * Math.min(1, sf); }
   else if (c.state === 'chase' && t && !t.dead) {
-    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * (c.sp.chase || .8) * Math.min(1.1, sf);
-    if (t === p) { c.chaseT += dt; if (c.chaseT > 6.5) { c.rest = 3.5; c.state = 'wander'; } }
+    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * (sp.chase || .8) * Math.min(1.1, sf);
+    if (t === p) { c.chaseT += dt; if (c.chaseT > 9) { c.rest = 3.5; c.state = 'wander'; } }
     if (c.has.jet && c.dashCd <= 0 && hyp(t.x - c.x, t.y - c.y) < c.R * 6 && Math.abs(angDiff(c.a, want)) < .4) { c.dashT = .35; c.dashCd = 2.6; }
     if (c.dashT > 0) v *= 2;
     const m = mouthOf(c);
     if (c.cd <= 0 && hitsBody(t, m.x, m.y, c.R * .15)) bite(c, t);
+  } else if (c.state === 'reach' && t && !t.dead) {
+    // 這い寄って、仮足を相手へ伸ばす
+    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * sp.spd * .9; c.reachA = want;
   } else if (c.state === 'graze' && t) {
-    want = Math.atan2(t.y - c.y, t.x - c.x); const d = hyp(t.x - c.x, t.y - c.y); v = ref * c.sp.spd * .5 * Math.min(1, sf);
+    want = Math.atan2(t.y - c.y, t.x - c.x); const d = hyp(t.x - c.x, t.y - c.y); v = ref * sp.spd * (sp.gk || .5) * Math.min(1, sf);
     if (d < c.R * 1.2 + t.r * .5) { v = 0; if (c.cd <= 0 && t.left > 0) { c.cd = .9; const cell = t.cells.find(q => !q.gone); if (cell) { cell.gone = true; t.left--; } } }
-  } else { c.wa += rnd(-1, 1) * dt * 2.2; want = c.wa; v = ref * c.sp.spd * .3 * Math.min(1, sf); }
+  } else { c.wa += rnd(-1, 1) * dt * 2.2; want = c.wa; v = ref * sp.spd * (sp.wk || .3) * Math.min(1, sf); }
   if (c.rest > 0 && c.state !== 'flee') { v *= .5; }
-  c.onMoss = lerp(c.onMoss || 0, c.mossT || 0, 1 - Math.exp(-dt * 6)); v *= 1 - mossDrag(c) * c.onMoss;
+  c.onMoss = lerp(c.onMoss || 0, c.mossT || 0, 1 - Math.exp(-dt * 6)); v *= mossMul(c, c.onMoss);
+  // 前端でさわって確かめ、コケに当たったら回避反応
+  if (sp.ar && c.arT <= 0 && c.arCd <= 0) { c.feel = (c.feel || 0) - dt; if (c.feel <= 0) { c.feel = .1; const f = c.R * (sp.sc * 1.2 + .1); if (mossAt(c.x + Math.cos(c.a) * f, c.y + Math.sin(c.a) * f, c.R * .05)) startAR(c); } }
+  if (c.arT > 0) {
+    c.arT -= dt; want = c.a;
+    if (c.arT > AR_TURN) v = -ref * sp.spd * .55;
+    else { c.a += c.arTurn * dt / AR_TURN; v = 0; c.wa = c.a; }
+    if (c.arT <= 0) c.arCd = .9;
+  }
+  if (sp.lurk) lurk(c, dt);
   // 特大の肉食は追ってこないが、口に近づくと一口
-  if (c.sp.diet !== 'herb' && c.cd <= 0 && G.mode === 'play' && !p.dead && !G.grow && c.R / p.R >= 2.6) { const m = mouthOf(c); if (hitsBody(p, m.x, m.y, c.R * .12)) bite(c, p); }
+  if (!sp.lurk && sp.diet !== 'herb' && c.cd <= 0 && G.mode === 'play' && !p.dead && !G.grow && c.R / p.R >= 2.6) { const m = mouthOf(c); if (hitsBody(p, m.x, m.y, c.R * .12)) bite(c, p); }
   // 自衛の武器
-  if (c.has.poison && c.pcd <= 0 && G.mode === 'play' && !p.dead && hyp(p.x - c.x, p.y - c.y) < c.R * 2.6 + p.R && c.R / p.R < 2.6) { c.pcd = 7; emitPoison(c, c.R * 3); }
+  if (c.has.poison && c.pcd <= 0 && G.mode === 'play' && !p.dead && hyp(p.x - c.x, p.y - c.y) < c.R * 2.6 + p.R && c.R / p.R < 2.6 && !(sp.lurk && p.R / c.R < .8)) { c.pcd = 7; emitPoison(c, c.R * 3); }
   if (c.has.electric && c.ecd <= 0 && G.mode === 'play' && !p.dead && eatsMeat(p.build) && !p.build.electric && hyp(p.x - c.x, p.y - c.y) < c.R * 1.5 + p.R && c.R / p.R < 2.6 && p.inv <= 0) { c.ecd = 5; shock(c, c.R * 2.2); }
-  const turn = c.sp.turn || 3;
+  const turn = sp.turn || 3;
   c.a += clamp(angDiff(c.a, want), -turn * dt, turn * dt);
   const cv = v * (.35 + .65 * Math.max(0, Math.cos(angDiff(c.a, want))));
-  c.v = lerp(c.v || 0, cv, 1 - Math.exp(-dt * 4));
+  c.v = lerp(c.v || 0, cv, 1 - Math.exp(-dt * (c.arT > 0 ? 9 : 4)));
+  if (sp.swim === 'spiral') { c.wob = Math.sin(c.t * 6.5 + c.seed * 9) * .3; c.a += c.wob; }
   c.x += (Math.cos(c.a) * c.v + c.vx) * dt; c.y += (Math.sin(c.a) * c.v + c.vy) * dt;
   c.vx *= Math.exp(-dt * 4); c.vy *= Math.exp(-dt * 4);
   c.walk += c.v * dt / c.R;
   if (c.nodes) updateChain(c);
+}
+/* アメーバ: 獲物へ仮足を伸ばし、体に触れたものは大きすぎなければ何でも包みこむ */
+function lurk(c, dt) {
+  const p = G.player;
+  c.reach = lerp(c.reach || 0, c.state === 'reach' ? .5 : 0, 1 - Math.exp(-dt * 1.5));
+  if (c.rest > 0 || c.cd > 0) return;
+  for (const o of G.creatures) {
+    if (o === c || o.dead || o.held || o.inside || o === G.mate || o.R / c.R > .8) continue;
+    if (o === p && (G.mode !== 'play' || p.dead || p.inv > 0 || p.engulf || G.grow)) continue;
+    const d = hyp(o.x - c.x, o.y - c.y); if (d > c.R * 1.9 + o.R) continue;
+    if (bodyTouch(c, o, .55)) { engulf(c, o); c.cd = 1.2; return; }
+  }
+  if (p.R / c.R < .8 && G.mode === 'play' && !p.dead && hyp(p.x - c.x, p.y - c.y) < c.R * 3 + p.R) hintOnce('lurk', '', tt('toast.lurk.d'));
 }
 function bite(c, t) {
   c.cd = 1.5; SFX.play('bite');
@@ -296,11 +384,13 @@ function separate() {
   const L = G.creatures;
   for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
     const a = L[i], b = L[j];
-    if (a.dead || b.dead || a.held || b.held || a === G.mate || b === G.mate) continue;
+    if (a.dead || b.dead || a.held || b.held || a.inside || b.inside || a === G.mate || b === G.mate || a.sp.lurk || b.sp.lurk) continue;
     if (G.player.latch === a || G.player.latch === b) continue;
     const dx = b.x - a.x, dy = b.y - a.y, min = (a.R + b.R) * .78, d2 = dx * dx + dy * dy;
     if (d2 >= min * min || d2 < 1e-4) continue;
     const d = Math.sqrt(d2), o = (min - d) / d, ma = a.R * a.R, mb = b.R * b.R, fa = mb / (ma + mb), fb = 1 - fa;
+    if (a.sp.ar && !a.isPlayer && (dx * Math.cos(a.a) + dy * Math.sin(a.a)) / d > .5) startAR(a);
+    if (b.sp.ar && !b.isPlayer && -(dx * Math.cos(b.a) + dy * Math.sin(b.a)) / d > .5) startAR(b);
     a.x -= dx * o * fa; a.y -= dy * o * fa; b.x += dx * o * fb; b.y += dy * o * fb;
   }
 }

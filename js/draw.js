@@ -426,7 +426,8 @@ function buildOutlines() {
     OUTLINE[id] = tab;
   }
 }
-function amoebaR(c, th) { const t = c.t; return .8 + .2 * Math.sin(2 * th + t * .6 + c.seed) + .13 * Math.sin(3 * th - t * .8 + c.seed * 2) + .07 * Math.sin(5 * th + t * 1.1) + .34 * Math.max(0, Math.cos(th - c.a)) ** 4; }
+/* アメーバの輪郭。進む向きに仮足が張り出し、獲物に気づくとそちらへ細い仮足を伸ばす */
+function amoebaR(c, th) { const t = c.t; return .8 + .2 * Math.sin(2 * th + t * .6 + c.seed) + .13 * Math.sin(3 * th - t * .8 + c.seed * 2) + .07 * Math.sin(5 * th + t * 1.1) + .34 * Math.max(0, Math.cos(th - c.a)) ** 4 + (c.reach || 0) * Math.max(0, Math.cos(th - (c.reachA || 0))) ** 10; }
 function outlineR(c, th) {
   if (c.id === 'amoeba') return amoebaR(c, th + c.a);
   const tab = OUTLINE[c.id === 'rotiS' ? 'roti' : c.id]; if (!tab) return 1;
@@ -584,7 +585,9 @@ function drawCreature(c, px, k = ctx, force) {
       dAmoeba(c, k, lw);
       if (parts) { k.save(); k.rotate(c.a); drawBodyParts(c, k, lw, 'over'); k.restore(); }
     } else {
-      k.rotate(c.a + (c.wig || 0)); k.scale(sc, sc * c.flip);
+      // らせん泳ぎでは体が長軸のまわりに回るので、横幅がわずかに伸び縮みして見える
+      const roll = c.sp.swim === 'spiral' && !c.dead ? .86 + .14 * Math.cos(c.t * 6.5 + c.seed * 9 - .8) : 1;
+      k.rotate(c.a + (c.wig || 0)); k.scale(sc, sc * c.flip * roll);
       const sp = SPRITE[c.id === 'rotiS' ? 'roti' : c.id][c.var], al = k.globalAlpha;
       if (sr > 6) LIVE[c.id](c, k, lw);
       if (parts) drawBodyParts(c, k, lw, 'under');
