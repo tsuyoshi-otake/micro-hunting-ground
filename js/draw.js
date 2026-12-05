@@ -3,11 +3,11 @@
    輪郭線で描くのをやめ、起動時に「屈折する半透明の体」を高解像度の画像として焼き込む。
    体のふちは暗い線と内側の明るい線(ベッケ線)、中身はふちが暗く中心が明るい粒で表す。 */
 const PAL = {
-  gut:   ['rgba(178,96,38,.6)', 'rgba(150,72,30,.6)', 'rgba(206,142,62,.55)', 'rgba(120,62,30,.5)'],
-  green: ['rgba(126,156,28,.65)', 'rgba(164,186,44,.6)', 'rgba(92,128,22,.6)'],
-  pale:  ['rgba(242,244,232,.45)', 'rgba(228,232,214,.4)'],
-  tox:   ['rgba(140,70,170,.55)', 'rgba(110,50,150,.5)'],
-  blue:  ['rgba(70,140,150,.45)', 'rgba(110,170,170,.4)'],
+  gut:   ['rgba(152,140,124,.5)', 'rgba(128,118,106,.5)', 'rgba(174,164,148,.45)', 'rgba(108,100,92,.42)'],
+  green: ['rgba(128,140,104,.55)', 'rgba(150,160,122,.5)', 'rgba(104,116,86,.5)'],
+  pale:  ['rgba(242,244,232,.4)', 'rgba(228,232,214,.36)'],
+  tox:   ['rgba(130,118,140,.5)', 'rgba(112,100,124,.45)'],
+  blue:  ['rgba(118,132,134,.4)', 'rgba(140,152,152,.36)'],
 };
 const C = { or: [176, 104, 44], or2: [202, 142, 64], br: [126, 66, 34], rd: [152, 58, 40], ye: [216, 192, 98], gr: [122, 150, 36], gr2: [162, 182, 62], dg: [76, 108, 26], pale: [238, 234, 216], gy: [112, 110, 104], bl: [70, 136, 150], pu: [140, 70, 170], ink: [48, 42, 38] };
 const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
@@ -26,8 +26,14 @@ function circ(k, x, y, r) { k.beginPath(); k.arc(x, y, r, 0, TAU); }
 function ell(k, x, y, rx, ry, rot = 0) { k.beginPath(); k.ellipse(x, y, rx, ry, rot, 0, TAU); }
 /* 線は細い芯と淡いにじみの2度描きにして、ベクター特有の硬さを消す */
 function soft(k, lw, a, col = '46,40,36') { k.lineWidth = lw * 3.4; k.strokeStyle = `rgba(${col},${a * .2})`; k.stroke(); k.lineWidth = lw; k.strokeStyle = `rgba(${col},${a})`; k.stroke(); }
+/* 体の中身を焼くあいだは色を抜いて透かす(明視野では中身はほぼ灰色に透けて見える)。0〜1 */
+let MUTE = 0;
+const mute = c => { const L = c[0] * .3 + c[1] * .59 + c[2] * .11; return [lerp(c[0], L + 5, MUTE), lerp(c[1], L + 3, MUTE), lerp(c[2], L, MUTE)]; };
+/* 眼点のように、色に意味があるものだけはそのまま残す */
+function vivid(f) { const m = MUTE; MUTE = 0; f(); MUTE = m; }
 /* 屈折する粒: ふちが暗く、中心が明るい */
 function drop(k, x, y, r, c, a = 1) {
+  if (MUTE) { c = mute(c); a *= 1 - .4 * MUTE; }
   const g = k.createRadialGradient(x - r * .18, y - r * .18, r * .04, x, y, r);
   g.addColorStop(0, rgba(lite(c, .38), .5 * a)); g.addColorStop(.5, rgba(c, .66 * a)); g.addColorStop(.8, rgba(dark(c, .32), .78 * a)); g.addColorStop(1, rgba(dark(c, .4), 0));
   k.fillStyle = g; circ(k, x, y, r); k.fill();
@@ -35,6 +41,7 @@ function drop(k, x, y, r, c, a = 1) {
 function drops(k, rng, cx, cy, rx, ry, n, pal, r0, r1, a = 1) { for (let i = 0; i < n; i++) { const t = rng() * TAU, d = Math.sqrt(rng()), r = r0 + rng() * rng() * (r1 - r0) * 1.6; k.save(); k.translate(cx + Math.cos(t) * d * rx, cy + Math.sin(t) * d * ry); k.rotate(rng() * 3.14); k.scale(1, .62 + rng() * .38); drop(k, 0, 0, r, pal[(rng() * pal.length) | 0], a * (.7 + rng() * .5)); k.restore(); } }
 /* 臓器: やわらかい袋 */
 function sac(k, x, y, rx, ry, rot, c, a) {
+  if (MUTE) { c = mute(c); a *= 1 - .45 * MUTE; }
   k.save(); k.translate(x, y); k.rotate(rot); k.scale(rx, ry);
   const g = k.createRadialGradient(-.2, -.2, .1, 0, 0, 1); g.addColorStop(0, rgba(lite(c, .35), a * .65)); g.addColorStop(.68, rgba(c, a)); g.addColorStop(.92, rgba(dark(c, .4), a)); g.addColorStop(1, rgba(dark(c, .4), 0));
   k.fillStyle = g; circ(k, 0, 0, 1); k.fill(); k.restore();
@@ -85,7 +92,7 @@ function bakeBody(o) {
   k.restore();
   if (o.over) o.over(k, rng);
   const [ct, ck] = layer();
-  if (o.inside) { o.inside(ck, rng); flat(ck); ck.globalCompositeOperation = 'destination-in'; ck.drawImage(o.hardClip ? m : th, 0, 0); if (!o.hardClip) { ck.globalCompositeOperation = 'source-over'; } }
+  if (o.inside) { MUTE = o.mute == null ? .88 : o.mute; o.inside(ck, rng); MUTE = 0; flat(ck); ck.globalCompositeOperation = 'destination-in'; ck.drawImage(o.hardClip ? m : th, 0, 0); if (!o.hardClip) { ck.globalCompositeOperation = 'source-over'; } }
   return { shell: blurred(sh, .8), cont: blurred(ct, o.contBlur || 1.3), S, ox, oy, W, H };
 }
 function put(k, sp, img) { k.drawImage(img, -sp.ox / sp.S, -sp.oy / sp.S, sp.W / sp.S, sp.H / sp.S); }
@@ -167,7 +174,7 @@ function bakeTardi(tint, seed) {
     },
   };
   const a = bakeBody(Object.assign({ inside: mkGut([C.or, C.or2, C.br, C.rd, C.or, C.br], [150, 96, 50]) }, o));
-  const b = bakeBody(Object.assign({ inside: mkGut([[96, 150, 20], [50, 104, 12], [60, 118, 14], [140, 180, 40], [40, 84, 10]], [44, 104, 10], true) }, o));
+  const b = bakeBody(Object.assign({ mute: .6, inside: mkGut([[96, 150, 20], [50, 104, 12], [60, 118, 14], [140, 180, 40], [40, 84, 10]], [44, 104, 10], true) }, o));
   a.green = b.cont; return a;
 }
 function bakeLeg(tint) {
@@ -211,7 +218,7 @@ function bakeSpecies(v) {
         for (const sgn of [1, -1]) sac(k, .04, sgn * .3, .14, .12, 0, C.pale, .5);
         sac(k, -.12, .5, .28, .17, .25, C.gy, .3); for (let i = 0; i < 4; i++) drop(k, -.3 + i * .12, .5 + (r() - .5) * .08, .035, [50, 46, 44], .9);
         sac(k, .42, 0, .22, .19, 0, [216, 208, 180], .66); line(k, [.33, -.1, .5, 0, .33, .1], .024, C.ink, .55); sac(k, .66, 0, .13, .11, 0, C.pale, .4);
-        vac(k, -.98, -.18, .12); drop(k, .68, .06, .055, [170, 30, 30], 1.2); drops(k, r, -.2, -.2, .6, .5, 10, [C.pale, C.ye], .03, .06, .7); } }),
+        vac(k, -.98, -.18, .12); vivid(() => drop(k, .68, .06, .055, [170, 30, 30], 1.2)); drops(k, r, -.2, -.2, .6, .5, 10, [C.pale, C.ye], .03, .06, .7); } }),
     didi: bakeBody({ seed: s, x0: -1.15, x1: 1.6, y0: -.95, y1: .95, tint: [138, 116, 92], dens: .3, base: .14, path: PATHS.didi,
       under: k => { k.beginPath(); k.moveTo(.8, .32); k.quadraticCurveTo(1.25, .18, 1.44, 0); k.quadraticCurveTo(1.25, -.18, .8, -.32); k.closePath(); k.fillStyle = 'rgba(138,116,92,.34)'; k.fill(); k.lineWidth = .028; k.strokeStyle = 'rgba(48,42,38,.6)'; k.stroke(); },
       shell: k => { for (const gx of [.5, -.38]) fold(k, gx, .9, -.08); for (let i = -4; i <= 4; i++) { k.beginPath(); k.moveTo(.95, i * .06); k.quadraticCurveTo(0, i * .21, -.95, i * .08); k.lineWidth = .012; k.strokeStyle = 'rgba(50,46,40,.1)'; k.stroke(); } },
@@ -220,16 +227,17 @@ function bakeSpecies(v) {
       under: k => { k.beginPath(); for (const sgn of [1, -1]) for (let i = 0; i < 9; i++) { const x = .25 - i * .15, y = sgn * (.3 + .28 * Math.sin((i + 1) / 10 * Math.PI)); k.moveTo(x, y); k.lineTo(x - .26, y + sgn * .3); } k.lineWidth = .03; k.strokeStyle = 'rgba(48,42,38,.7)'; k.stroke(); },
       shell: k => { for (let x = -.9; x < .3; x += .14) for (let y = -.5; y <= .5; y += .14) { k.beginPath(); k.arc(x + (Math.round(y / .14) & 1) * .07, y, .06, -1, 1); k.lineWidth = .012; k.strokeStyle = 'rgba(50,46,40,.2)'; k.stroke(); } line(k, [1.1, 0, .3, 0], .03, C.ink, .3); },
       inside: (k, r) => { sac(k, -.4, 0, .58, .2, 0, [120, 130, 50], .5); drops(k, r, -.4, 0, .5, .18, 14, [C.gr, C.dg, C.ye, C.or], .04, .1); drops(k, r, .7, 0, .3, .2, 6, [C.pale], .03, .06, .7); } }),
-    stentor: bakeBody({ seed: s, x0: -1.95, x1: 1.3, y0: -1.15, y1: 1.15, tint: [70, 124, 132], dens: .34, base: .16, noise: .3, rimCol: [36, 70, 78], path: PATHS.stentor,
-      shell: (k, r) => { for (let i = -5; i <= 5; i++) { k.beginPath(); k.moveTo(1.02, i * .17); k.quadraticCurveTo(-.2, i * .11, -1.72, i * .016); k.lineWidth = .03; k.strokeStyle = 'rgba(22,74,88,.2)'; k.stroke(); }
-        ell(k, .72, 0, .2, .68); k.lineWidth = .05; k.strokeStyle = 'rgba(24,60,70,.28)'; k.stroke();
-        for (let i = 0; i < 8; i++) drop(k, .52 - i * .2, .24 - i * .03, .085, [230, 236, 232], .95); },
+    stentor: bakeBody({ seed: s, x0: -1.95, x1: 1.3, y0: -1.15, y1: 1.15, tint: [104, 126, 128], dens: .2, base: .07, noise: .5, rimCol: [46, 62, 66], path: PATHS.stentor,
+      shell: (k, r) => { for (let i = -5; i <= 5; i++) { k.beginPath(); k.moveTo(1.02, i * .17); k.quadraticCurveTo(-.2, i * .11, -1.72, i * .016); k.lineWidth = .022; k.strokeStyle = 'rgba(40,66,74,.16)'; k.stroke();
+          for (let j = 0; j < 14; j++) { const u = j / 13 + (r() - .5) * .03, x = lerp(1.02, -1.72, u), y = lerp(i * .17, i * .016, u) + (r() - .5) * .02; drop(k, x, y, .018 + r() * .014, [70, 96, 104], .7); } }
+        ell(k, .72, 0, .2, .68); k.lineWidth = .04; k.strokeStyle = 'rgba(40,58,64,.22)'; k.stroke();
+        for (let i = 0; i < 8; i++) drop(k, .52 - i * .2, .24 - i * .03, .085, [226, 230, 226], .7); },
       inside: (k, r) => { drops(k, r, .2, 0, .55, .5, 12, [C.gr, C.gr2, C.dg], .06, .14); drops(k, r, 0, 0, .7, .5, 14, [C.bl, [120, 180, 180]], .04, .1, .8); } }),
     cope: bakeBody({ seed: s, x0: -2.5, x1: 1.4, y0: -.85, y1: .85, tint: [140, 128, 100], dens: .26, path: PATHS.cope,
       under: (k, r) => { k.beginPath(); for (const sgn of [1, -1]) { k.moveTo(-1.3, sgn * .1); k.lineTo(-1.56, sgn * .14); k.lineTo(-2.3, sgn * .34); k.moveTo(-1.56, sgn * .14); k.lineTo(-2.4, sgn * .08); } k.lineWidth = .028; k.strokeStyle = 'rgba(48,42,38,.62)'; k.stroke();
         for (const sgn of [1, -1]) for (let i = 0; i < 7; i++) drop(k, -.86 - (i % 4) * .14, sgn * (.4 + (i > 3 ? .15 : 0)), .1, [92, 80, 58], 1); },
       shell: k => { for (const x of [.3, -.15, -.6, -.85, -1.08]) fold(k, x, .7, .08); },
-      inside: (k, r) => { sac(k, .1, 0, .78, .2, 0, [150, 122, 60], .5); drops(k, r, .25, 0, .62, .3, 11, [C.or, C.ye, C.or2], .07, .16); drops(k, r, .1, 0, .9, .4, 16, [C.pale], .03, .06, .7); drop(k, .98, 0, .09, [150, 26, 26], 1.25); } }),
+      inside: (k, r) => { sac(k, .1, 0, .78, .2, 0, [150, 122, 60], .5); drops(k, r, .25, 0, .62, .3, 11, [C.or, C.ye, C.or2], .07, .16); drops(k, r, .1, 0, .9, .4, 16, [C.pale], .03, .06, .7); vivid(() => drop(k, .98, 0, .09, [150, 26, 26], 1.25)); } }),
     daph: bakeBody({ seed: s, x0: -1.95, x1: 1.3, y0: -1.02, y1: 1.02, tint: [126, 124, 108], dens: .16, base: .07, noise: .12, glow: .6, fringe: .12, path: PATHS.daph,
       shell: k => { k.lineWidth = .012; k.strokeStyle = 'rgba(50,46,40,.1)'; for (let i = -6; i <= 6; i++) { k.beginPath(); k.moveTo(-1.3, i * .16 - .5); k.lineTo(.5, i * .16 + .5); k.stroke(); k.beginPath(); k.moveTo(-1.3, i * .16 + .5); k.lineTo(.5, i * .16 - .5); k.stroke(); } k.beginPath(); k.moveTo(.45, -.82); k.quadraticCurveTo(.28, 0, .45, .82); k.lineWidth = .03; k.strokeStyle = 'rgba(48,42,38,.26)'; k.stroke(); },
       inside: (k, r) => { for (let i = 0; i <= 14; i++) { const u = i / 14, x = lerp(.62, -.98, u), y = -.3 * Math.sin(u * Math.PI) + .05; drop(k, x, y, .1, i % 3 ? C.gr : C.dg, 1); }
@@ -374,6 +382,27 @@ function drawLens() {
 }
 
 /* ---------- 動く毛 ---------- */
+/* 透ける付属肢: 先細りの帯を、暗いふちと明るい芯で描く(棒線の線画に見えないように) */
+function limb(k, pts, w0, w1, lw, a = 1) {
+  const n = pts.length / 2, L = [], Q = [];
+  for (let i = 0; i < n; i++) {
+    const j0 = Math.max(0, i - 1), j1 = Math.min(n - 1, i + 1); let tx = pts[j1 * 2] - pts[j0 * 2], ty = pts[j1 * 2 + 1] - pts[j0 * 2 + 1]; const l = hyp(tx, ty) || 1; tx /= l; ty /= l;
+    const w = lerp(w0, w1, i / (n - 1)) / 2, x = pts[i * 2], y = pts[i * 2 + 1];
+    L.push(x - ty * w, y + tx * w); Q.push(x + ty * w, y - tx * w);
+  }
+  k.beginPath(); k.moveTo(L[0], L[1]); for (let i = 1; i < n; i++) k.lineTo(L[i * 2], L[i * 2 + 1]); for (let i = n - 1; i >= 0; i--) k.lineTo(Q[i * 2], Q[i * 2 + 1]); k.closePath();
+  k.fillStyle = `rgba(146,140,126,${.2 * a})`; k.fill(); k.lineJoin = 'round'; soft(k, lw * .55, .3 * a);
+  k.beginPath(); k.moveTo(pts[0], pts[1]); for (let i = 1; i < n; i++) k.lineTo(pts[i * 2], pts[i * 2 + 1]);
+  k.lineWidth = Math.max(lw * .5, w0 * .22); k.strokeStyle = `rgba(250,248,238,${.2 * a})`; k.stroke();
+  // 節: 少し暗い横線
+  for (let i = 1; i < n - 1; i++) { const w = lerp(w0, w1, i / (n - 1)) * .5; k.beginPath(); k.moveTo(L[i * 2], L[i * 2 + 1]); k.lineTo(Q[i * 2], Q[i * 2 + 1]); k.lineWidth = lw * .45; k.strokeStyle = `rgba(48,42,38,${.18 * a})`; k.stroke(); }
+}
+/* 剛毛: とても細く淡い毛を束で */
+function setae(k, x, y, a, n, len, spread, lw, al = .26) {
+  k.beginPath();
+  for (let i = 0; i < n; i++) { const b = a + (i / (n - 1 || 1) - .5) * spread, l = len * (.8 + .2 * Math.sin(i * 2.3)); k.moveTo(x, y); k.quadraticCurveTo(x + Math.cos(b) * l * .5, y + Math.sin(b) * l * .5, x + Math.cos(b + .12) * l, y + Math.sin(b + .12) * l); }
+  k.lineWidth = lw * .45; k.strokeStyle = `rgba(48,42,38,${al})`; k.stroke();
+}
 function hairs(k, ax, by, n, len, ph, lw, a0 = 0, a1 = TAU) {
   k.beginPath();
   for (let i = 0; i < n; i++) {
@@ -546,16 +575,28 @@ function dStentor(c, k, lw) {
 }
 function dCope(c, k, lw) {
   const fl = Math.sin(c.t * 2.2) * .12 - (c.dashT > 0 ? .9 : 0);
-  k.beginPath();
-  for (const s of [1, -1]) { k.moveTo(.9, s * .3); k.quadraticCurveTo(.85, s * 1, .25 + fl, s * 1.55); for (let i = 1; i < 7; i++) { const u = i / 7, x = lerp(.88, .25 + fl, u), y = s * lerp(.4, 1.55, u); k.moveTo(x, y); k.lineTo(x + .16, y + s * .07); } }
-  soft(k, lw * .9, .4);
+  for (const s of [1, -1]) {
+    // 長い第1触角: 先細りの透けた肢に、外側へ細い毛
+    const pts = []; for (let i = 0; i <= 8; i++) { const u = i / 8, x = lerp(.9, .25 + fl, u) + Math.sin(u * Math.PI) * .12, y = s * (.3 + (1.55 - .3) * (1 - (1 - u) ** 1.6)); pts.push(x, y); }
+    limb(k, pts, .085, .02, lw);
+    for (let i = 2; i <= 8; i += 1) setae(k, pts[i * 2], pts[i * 2 + 1], s > 0 ? .5 : -.5, 2, .16 + i * .012, .5, lw, .2);
+  }
 }
 function dDaph(c, k, lw) {
   const row = Math.sin(c.t * 5) * .35;
-  k.beginPath();
-  for (const s of [1, -1]) { const ex = .78, ey = s * 1.02; k.moveTo(.6, s * .4); k.lineTo(ex, ey);
-    for (const br of [-1, 1]) { const a = s * (1.57 + br * .55 - row * br * .2) - row * s * .5, tx = ex + Math.cos(a) * .62, ty = ey + Math.sin(a) * .62; k.moveTo(ex, ey); k.lineTo(tx, ty); for (let i = -1; i <= 1; i++) { k.moveTo(tx, ty); k.lineTo(tx + Math.cos(a + i * .4) * .36, ty + Math.sin(a + i * .4) * .36); } } }
-  soft(k, lw * .9, .4);
+  for (const s of [1, -1]) {
+    // 第2触角: 太い柄から2本の枝が分かれ、枝先に羽のような長い毛
+    const ex = .78, ey = s * 1.02;
+    limb(k, [.58, s * .38, .66, s * .66, ex, ey], .17, .11, lw);
+    for (const br of [-1, 1]) {
+      const a = s * (1.57 + br * .55 - row * br * .2) - row * s * .5, pts = [];
+      for (let i = 0; i <= 3; i++) { const d = .62 * i / 3; pts.push(ex + Math.cos(a) * d, ey + Math.sin(a) * d); }
+      limb(k, pts, .075, .045, lw);
+      const tx = pts[6], ty = pts[7];
+      setae(k, tx, ty, a, 5, .42, .9, lw, .24);
+      for (let i = 1; i <= 2; i++) setae(k, pts[i * 2], pts[i * 2 + 1], a + s * br * .9, 2, .2, .4, lw, .16);
+    }
+  }
 }
 function dAmoeba(c, k, lw) {
   const sp = SPRITE.amoeba[c.var], t = c.t;

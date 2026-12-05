@@ -14,7 +14,7 @@ const swimSpeed = sp => sp > 0 ? 1.5 + .75 * sp : .9;
 /* ほかの生き物の速さの基準。自分の移動パーツの伸びの6割だけついてくるので、速くなるほど追いつきやすく逃げやすい */
 const worldSpeed = sp => STAGES[G.stage].R * swimSpeed(1 + (Math.max(1, sp) - 1) * .6);
 function newGame(species, keep) {
-  Object.assign(G, { ms: null, epicT: null, epicRepel: 0, t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
+  Object.assign(G, { ms: null, hurt: 0, killer: null, epicT: null, epicRepel: 0, t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
   G.species = PLAYABLE[species] ? species : 'tardi';
   G.build = startBuild(G.species);
   G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1, [G.build.mouth]: 1 };
@@ -109,9 +109,9 @@ function damage(c, d, src) {
   if (c.dead) return;
   if (c.isPlayer) {
     if (c.inv > 0 || G.mode !== 'play') return;
-    c.hp -= d; c.inv = 1; releaseLatch(); G.cam.shake = 10; SFX.play('hurt');
+    c.hp -= d; c.inv = 1; G.hurt = (G.hurt || 0) + 1; releaseLatch(); G.cam.shake = 10; SFX.play('hurt');
     const w = $('wrap'); w.classList.remove('hit'); void w.offsetWidth; w.classList.add('hit');
-    if (c.hp <= 0) killPlayer();
+    if (c.hp <= 0) killPlayer(src);
   } else {
     c.hp -= d; fx({ k: 'ring', x: c.x, y: c.y, r0: c.R * .4, r1: c.R * 1.3, life: .3 });
     if (c.hp <= 0) kill(c, 'bitten', src);
@@ -130,17 +130,12 @@ function kill(c, how, by) {
   if (how !== 'eaten' && classOf(c) >= 1) for (const h in c.has) if (!G.unlocked[h] && !G.orbs.some(o => o.part === h)) G.orbs.push({ x: c.x, y: c.y, r: G.player.R * .34, part: h });
   if (by === G.player) G.kills++;
 }
-function killPlayer() {
+/* 食べられたら、その個体の旅は終わり(少し見せてから記録を出し、最初からやり直す) */
+function killPlayer(by) {
   const p = G.player; if (p.dead) return;
+  G.killer = by && by.id ? (by.epic ? 'epic' : by.id) : null;
   releaseLatch(); p.engulf = null; p.dead = true; p.fade = 1; p.respawn = 1.9; p.hp = 0; G.deaths++; SFX.play('die');
   toast(tt('toast.eaten'), tt('toast.eaten.d'));
-}
-function respawn() {
-  const p = G.player, vr = viewRadius();
-  G.creatures = G.creatures.filter(c => c === p || c === G.mate || !(c.sp.diet !== 'herb' && classOf(c) >= 2 && hyp(c.x - p.x, c.y - p.y) < vr * 1.3));
-  G.clouds = [];
-  p.dead = false; p.fade = undefined; p.hp = p.maxHp; p.inv = 3.5; p.stun = 0; p.vx = p.vy = 0; p.fill = 1;
-  fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .5, r1: p.R * 4, life: .9, w: 2 });
 }
 function shock(o, radius) {
   SFX.play('shock'); fx({ k: 'arc', x: o.x, y: o.y, r: radius, a0: rnd(TAU), life: .28 });
@@ -178,7 +173,7 @@ function tryDash() {
 function updatePlayer(dt) {
   const p = G.player, K = G.keys;
   p.t += dt;
-  if (p.dead) { p.fade -= dt / 1.6; p.respawn -= dt; if (p.respawn <= 0) respawn(); return; }
+  if (p.dead) { p.fade -= dt / 1.6; p.respawn -= dt; if (p.respawn <= 0 && G.mode === 'play') gameOver(); return; }
   p.inv -= dt; p.stun -= dt; p.biteCd -= dt; p.dashT -= dt; p.dashCd -= dt; p.pcd -= dt; p.ecd -= dt;
   p.gutGreen = Math.max(0, p.gutGreen - dt * .012);
   if (p.inv < -4) p.hp = Math.min(p.maxHp, p.hp + dt * .07);
@@ -236,7 +231,7 @@ function engulf(c, o) {
   const p = G.player;
   fx({ k: 'ring', x: o.x, y: o.y, r0: o.R * .3, r1: o.R * 1.6, life: .5, col: '120,110,96', w: 2 });
   if (o === p) {
-    if (p.R / c.R < .5) { p.hp = 0; G.cam.shake = 14; killPlayer(); p.fade = .25; c.rest = 2; return; }
+    if (p.R / c.R < .5) { p.hp = 0; G.cam.shake = 14; killPlayer(c); p.fade = .25; c.rest = 2; return; }
     releaseLatch(); p.engulf = c; p.engT = .3; p.esc = 0; G.cam.shake = 8; SFX.play('bite');
     hintOnce('engulf', tt('toast.engulf'), tt('toast.engulf.d'));
     return;
@@ -273,7 +268,8 @@ function feed(p, dt) {
   if (eatsMeat(b) && p.biteCd <= 0) for (const v of G.creatures) {
     if (v === p || v === G.mate || v.dead || v.held || v.inside) continue;
     if (v.sp.lurk && p.R / v.R < .8) continue;   // 大きなアメーバは刺しても跳ね返らない。触れれば包みこまれる
-    if (!hitsBody(v, m.x, m.y, p.R * .12) && !(G.species === 'amoeba' && v.R / p.R < 1.35 && bodyTouch(p, v, .25))) continue;
+    // アメーバの自分は、体のどこで触れても包みこめる。ただし自分より小さい相手(小)だけ。それより大きい相手は口で
+    if (!hitsBody(v, m.x, m.y, p.R * .12) && !(G.species === 'amoeba' && v.R / p.R < .75 && bodyTouch(p, v, .25))) continue;
     const ratio = v.R / p.R;
     if (ratio >= 2.6) break;
     p.jab = 1; SFX.play('pierce');
@@ -446,7 +442,7 @@ function bite(c, t) {
   if (t.isPlayer && t.inv > 0) return;
   const ratio = t.R / c.R;
   if (ratio < .5 || (ratio < .75 && !t.isPlayer)) {
-    if (t.isPlayer) { t.hp = 0; G.cam.shake = 14; killPlayer(); t.fade = .25; } else kill(t, ratio > .4 ? 'bitten' : 'eaten', c);   // ある程度大きい獲物は、肉の破片になって飛び散る(破片はあなたも横取りできる)
+    if (t.isPlayer) { t.hp = 0; G.cam.shake = 14; killPlayer(c); t.fade = .25; } else kill(t, ratio > .4 ? 'bitten' : 'eaten', c);   // ある程度大きい獲物は、肉の破片になって飛び散る(破片はあなたも横取りできる)
     c.rest = 2; c.hunger = Math.max(0, (c.hunger || 0) - .75); return;
   }
   damage(t, c.R / t.R >= 1.35 ? Math.ceil(t.maxHp / 2) : 1, c); knock(t, c, t.R * 9); c.rest = 1.3;

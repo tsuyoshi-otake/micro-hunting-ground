@@ -323,6 +323,7 @@ $('bPause').addEventListener('click', togglePause);
 $('bResume').addEventListener('click', togglePause);
 $('bRestart').addEventListener('click', toTitle);
 $('bAgain').addEventListener('click', toTitle);
+$('bRetry').addEventListener('click', () => startGame(G.res && G.res.species || G.species));
 $('bMute').addEventListener('click', toggleMute);
 $('bCall').addEventListener('click', callMate);
 $('bDash').addEventListener('click', tryDash);
@@ -330,7 +331,7 @@ function finishGame() {
   G.mode = 'result'; releaseLatch();
   const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot;
   G.res = { epic: G.epicRepel || 0, pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * PL().len * UM_PER_UNIT / 10) * 10, species: G.species, cyst: PL().cyst, gen: G.gen, kills: G.kills, deaths: G.deaths };
-  G.res.ms = ANIMAL[G.species] ? 'brain' : 'colony'; G.res.build = Object.assign({}, G.build);
+  G.res.hurt = G.hurt || 0; G.res.ms = ANIMAL[G.species] ? 'brain' : 'colony'; G.res.build = Object.assign({}, G.build);
   Object.assign(G.res, saveRecord({ sp: G.species, diet: G.res.diet, build: G.res.build, gen: G.gen, sec: G.res.sec, at: Date.now() }));
   renderResult();
   show('result', true); drawPortrait(); $('bAgain').focus();
@@ -392,17 +393,40 @@ function drawPortrait() {
   k.setTransform(1, 0, 0, 1, 0, 0);
 }
 
+/* 食べられたとき: 記録を見せて、同じ生き物で最初から(またはタイトルへ) */
+function gameOver() {
+  G.mode = 'over'; releaseLatch();
+  G.res = { over: true, species: G.species, stage: G.stage + 1, sec: Math.floor(G.playT), kills: G.kills, gen: G.gen, killer: G.killer,
+    got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length };
+  renderResult();
+  show('result', true); $('bRetry').focus();
+}
 const GROUP_KEY = { mouth: 'grp.mouth', weapon: 'grp.weapon', move: 'grp.move', eye: 'grp.eye' };
 const RESULT_KEY = { herb: 'res.h.herb', carn: 'res.h.carn', omni: 'res.h.omni' };
 function renderResult() {
   const r = G.res; if (!r) return;
+  const over = !!r.over, row = (k, v, num) => `<dt>${esc(tt(k))}</dt><dd${num ? ' class="num"' : ''}>${esc(v)}</dd>`;
+  const time = tt('res.time.v', { m: Math.floor(r.sec / 60), s: String(r.sec % 60).padStart(2, '0') });
+  $('rCard').hidden = over; $('rBadges').hidden = over; $('bRetry').hidden = !over;
+  $('bAgain').textContent = tt(over ? 'res.pick' : 'res.again'); $('bAgain').classList.toggle('small', over);
+  $('bRetry').textContent = tt('res.retry');
+  $('bAgain').parentElement.classList.toggle('over', over);
+  if (over) {
+    $('rCap').textContent = tt('res.over.cap');
+    $('rTitle').textContent = tt('res.over.h', { name: spName(r.species) });
+    const who = r.killer === 'epic' ? tt('toast.epic') : r.killer ? spName(r.killer) : '';
+    const v = { killer: who, stage: r.stage, m: Math.floor(r.sec / 60), s: r.sec % 60 };
+    $('rLead').textContent = who ? tt('res.over.lead', v) : tt('res.over.lead.x', v);
+    $('rStats').innerHTML = row('res.time', time, true) + row('res.stage', `${r.stage} / ${STAGES.length}`, true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.kills', r.kills, true) + row('res.parts', `${r.got} / 6`, true);
+    return;
+  }
+  $('rCap').textContent = tt('res.cap');
   const p = Math.round(r.pr * 100), SPEED_MIN = 8;
   $('rTitle').textContent = tt(RESULT_KEY[r.diet], { name: spName(r.species) });
   $('rLead').textContent = tt(r.cyst ? 'res.lead.cyst' : 'res.lead', { um: r.um });
-  const row = (k, v, num) => `<dt>${esc(tt(k))}</dt><dd${num ? ' class="num"' : ''}>${esc(v)}</dd>`;
-  $('rStats').innerHTML = row('res.time', tt('res.time.v', { m: Math.floor(r.sec / 60), s: String(r.sec % 60).padStart(2, '0') }), true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.diet', tt('res.diet.v', { p, a: 100 - p })) + row('res.kills', r.kills, true) + row('res.deaths', r.deaths, true) + row('res.parts', `${r.got} / 6`, true);
+  $('rStats').innerHTML = row('res.time', time, true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.diet', tt('res.diet.v', { p, a: 100 - p })) + row('res.kills', r.kills, true) + row('res.hurt', r.hurt, true) + row('res.parts', `${r.got} / 6`, true);
   const badge = (ok, k, v, dk) => `<li class="${ok ? '' : 'no'}" title="${esc(tt(dk || k + '.d', v))}">${esc(tt(k))}</li>`;
-  $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.deaths === 0, 'b.flawless') + badge(r.epic > 0, 'b.epic', null, 'b.epic.d');
+  $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.hurt === 0, 'b.flawless') + badge(r.epic > 0, 'b.epic', null, 'b.epic.d');
   const [nk, dk] = CARD_KEY[r.diet];
   $('rMs').textContent = tt(MS_KEY[r.ms || 'brain'][0]);
   $('rCardName').textContent = tt(nk); $('rCardText').textContent = tt(dk);
@@ -419,7 +443,7 @@ function fillLangMenus() {
 function onLangChange() {
   UI.last = {}; muteLabel(); fillLangMenus();
   if (G.mode === 'editor') renderParts();
-  if (G.mode === 'result') renderResult();
+  if (G.mode === 'result' || G.mode === 'over') renderResult();
   if (!G.res) $('rTitle').textContent = tt('res.h');
   renderRecords(); renderInherit();
 }
@@ -446,5 +470,5 @@ function boot(saved) {
   requestAnimationFrame(frame);
 }
 const HOT = window.claude && window.claude.hot;
-if (HOT && HOT.snapshot) HOT.snapshot(() => (G.mode === 'title' || G.mode === 'result') ? {} : { species: G.species, stage: G.stage, pts: G.pts, total: G.total, plantPts: G.plantPts, meatPts: G.meatPts, kills: G.kills, gen: G.gen, deaths: G.deaths, playT: G.playT, build: G.build, unlocked: G.unlocked });
+if (HOT && HOT.snapshot) HOT.snapshot(() => (G.mode === 'title' || G.mode === 'result' || G.mode === 'over') ? {} : { species: G.species, stage: G.stage, pts: G.pts, total: G.total, plantPts: G.plantPts, meatPts: G.meatPts, kills: G.kills, gen: G.gen, deaths: G.deaths, playT: G.playT, build: G.build, unlocked: G.unlocked });
 if (HOT && HOT.ready) HOT.ready(boot); else boot((HOT && HOT.data) || {});
