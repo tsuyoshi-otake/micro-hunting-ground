@@ -20,12 +20,54 @@ vec2 wor(vec2 p) { vec2 i = floor(p), f = fract(p); float f1 = 8., f2 = 8.;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y); vec2 o = vec2(h21(i + g), h21(i + g + 31.)); float d = length(g + o - f); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d; }
   return vec2(f1, f2); }
 float lum(vec3 c) { return dot(c, vec3(.3, .55, .15)); }
+// 水ぎわからの距離(正が陸)。JS の CRW.shoreF と同じ式
+float shoreF(vec2 p) { return (fbm(p / 1300., 3) - .43) * 1700. + (fbm(p / 180., 3) - .5) * 70.; }
+const vec3 WK = vec3(.060, .034, .040);        // 水が光を吸う強さ(赤から先に消える)
+const vec3 WCOL = vec3(.070, .125, .110);      // 深い所で散った光の色
+// 風で立つ波: 向きと長さの違う 4 つの波を重ね、突風のむらで強弱をつける。xy = 水面の傾き, z = むら
+vec3 waveG(vec2 p, float t) {
+  float gust = .35 + 1.15 * fbm(p / 170. + t * vec2(.030, .018), 2);
+  vec2 q = p + (vec2(fbm(p / 64., 2), fbm(p / 64. + 7.7, 2)) - .5) * 22.;
+  vec2 g = vec2(0.), d; float k;
+  d = vec2(.85, .53); k = 6.2832 / 38.; g += d * .055 * cos(dot(d, q) * k - t * k * 38.);
+  d = vec2(.57, .82); k = 6.2832 / 24.; g += d * .050 * cos(dot(d, q) * k - t * k * 30. + 1.7);
+  d = vec2(.98, .20); k = 6.2832 / 15.; g += d * .042 * cos(dot(d, q) * k - t * k * 24. + 4.1);
+  d = vec2(.30, .95); k = 6.2832 / 9.;  g += d * .032 * cos(dot(d, q) * k - t * k * 19. + 2.3);
+  return vec3(g * gust, gust);
+}
+// 細かいさざ波(きらめき用)
+vec2 fineG(vec2 p, float t, float gust) {
+  vec2 q = p / 2.7 + t * vec2(1.6, -1.1); float e = .35;
+  float s0 = vn(q), sx = vn(q + vec2(e, 0)), sy = vn(q + vec2(0, e));
+  return vec2(sx - s0, sy - s0) / (e * 2.7) * .9 * gust;
+}
+// 底に映る光の網目: ゆがめた 2 枚の網(ボロノイの境目)を別々に流して重ねる。浅いほど細く明るく、深いほどぼやけて弱い
+float causAt(vec2 p, float t, float d) {
+  vec2 q = p / 14. + (vec2(vn(p / 38. + t * .06), vn(p / 38. + 5.1 - t * .05)) - .5) * 1.7;
+  vec2 w1 = wor(q + t * vec2(.20, .12)), w2 = wor(q * 1.33 + 9.2 - t * vec2(.15, .19));
+  float k = mix(90., 14., clamp(d / 22., 0., 1.));
+  float e1 = w1.y - w1.x, e2 = w2.y - w2.x;
+  float c = exp(-e1 * e1 * k) * .85 + exp(-e2 * e2 * k) * .6;
+  return c * smoothstep(0., .45, d) * exp(-d * .035);
+}
+// 水面: 空(雲)の映りこみと、太陽のきらめき
+vec3 waterTop(vec3 below, vec2 p, vec2 g, float t, float sh) {
+  vec3 n = normalize(vec3(-g, 1.));
+  float refl = clamp(.045 + 1.9 * (1. - n.z), 0., .3);
+  vec3 R = reflect(vec3(0., 0., -1.), n);
+  float cl = fbm(p / 620. + R.xy * 3. + t * vec2(.006, .003), 3);
+  vec3 sky = mix(vec3(.48, .60, .80), vec3(1.15, 1.13, 1.08), smoothstep(.42, .74, cl)) * 1.1;
+  vec3 c = mix(below, sky, refl);
+  float sp = max(dot(n, normalize(SUN + vec3(0., 0., 2.2))), 0.);
+  return c + SUNC * (pow(sp, 900.) * 12. + pow(sp, 70.) * .03) * sh;
+}
 `;
   // 影の地図: 地面の点 g の真上(太陽へ向かう線上)をさえぎる最も高い所を読む。h より高ければ影
   const SHADOW_FN = `
 uniform sampler2D uSh; uniform vec4 uShM;   // xy: 地図の左下の世界座標, zw: 1/大きさ
-float shH(vec2 g) { vec2 uv = (g - uShM.xy) * uShM.zw; if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 0.; return texture(uSh, uv).r * 600.; }
-float occ(float c, float h) { return c > .5 ? step(h + 3.5, c) : 0.; }   // 何もない所(0)は影にしない
+// 高さは -64〜400 を 0〜1 に詰めて記録してある(水の底より下の物も影を落とせるように)。0 は「何もない」
+float shH(vec2 g) { vec2 uv = (g - uShM.xy) * uShM.zw; if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return -1e3; float v = texture(uSh, uv).r; return v < .002 ? -1e3 : v * 464. - 64.; }
+float occ(float c, float h) { return c > -60. ? step(h + 3.5, c) : 0.; }   // 何もない所は影にしない
 float shadowAt(vec2 p, float h) {
   vec2 g = p + h * SH; float c = shH(g); float pen = clamp((c - h) * .025, 1.2, 9.);
   float s = occ(c, h) + occ(shH(g + vec2(pen, 0)), h) + occ(shH(g - vec2(pen, 0)), h) + occ(shH(g + vec2(0, pen)), h) + occ(shH(g - vec2(0, pen)), h);
@@ -41,16 +83,17 @@ ${SHADOW_FN}
 uniform vec2 uO; uniform float uS, uTex;
 uniform vec3 uMoss[24]; uniform int uNMoss; uniform vec3 uNest[4]; uniform int uNNest;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
-float shoreF(vec2 p) { return (fbm(p / 1300., 3) - .43) * 1700. + (fbm(p / 180., 3) - .5) * 70.; }
 void main() {
   vec2 p = uO + gl_FragCoord.xy / uTex * uS;
   float f = shoreF(p);
   float big = fbm(p / 220., 4);
   float Z = (f > 0. ? f * .05 : f * .085) + (big - .5) * 10.;
-  // 砂の波紋(陸は風、浅い水の底は波)と、細かい粒
+  float depth = f < 0. ? max(-Z, .06) : 0.;     // 水ぎわは f = 0 ちょうど(JS の depthAt と同じ)
+  // 砂の波紋(陸は風で、水の底は岸に平行に寄せる波で)と、細かい粒
   float ptch = smoothstep(.42, .62, fbm(p / 150., 3));
   float warp = (fbm(p / 50., 3) - .5) * 16.;
   vec2 rd = vec2(.82, .57) / 7.5 * 6.2832;
+  if (f < 0.) { vec2 gr = vec2(shoreF(p + vec2(6, 0)) - shoreF(p - vec2(6, 0)), shoreF(p + vec2(0, 6)) - shoreF(p - vec2(0, 6))); rd = normalize(gr + 1e-4) / 9. * 6.2832; }
   float ph = dot(p, rd) + warp;
   float rA = f > 0. ? .32 * smoothstep(40., 160., f) * ptch : .6 * smoothstep(-6., -60., f) * smoothstep(-420., -200., f);
   vec2 dZ = rd * (cos(ph) + .7 * cos(2. * ph)) * rA;
@@ -60,7 +103,8 @@ void main() {
   // 苔
   float moss = 0., lump = 0.;
   for (int i = 0; i < 24; i++) { if (i >= uNMoss) break; vec3 c = uMoss[i]; float d = length(p - c.xy); if (d > c.z * 2.) continue;
-    float ed = (fbm(p / 46. + float(i) * 7.3, 3) - .5) * c.z * 1.5 + (fbm(p / 12. + float(i) * 3.1, 2) - .5) * c.z * .5;
+    float sd = h21(floor(c.xy)) * 40.;   // 形のむらは苔の位置で決める(区画ごとに並び順が違っても、境目で形がずれない)
+    float ed = (fbm(p / 46. + sd * 7.3, 3) - .5) * c.z * 1.5 + (fbm(p / 12. + sd * 3.1, 2) - .5) * c.z * .5;
     moss = max(moss, smoothstep(c.z, c.z * .55, d + ed)); }
   if (moss > .02) { float brk = fbm(p / 7., 2); moss = clamp((moss - .5) * 2.4 + (brk - .5) * 1.6 + .5, 0., 1.); lump = fbm(p / 16., 3); }
   vec3 alb;
@@ -91,23 +135,29 @@ void main() {
     // 漂着物の帯
     float band = exp(-pow((f - wetw * .9) / 9., 2.));
     if (h21(p * .7 + 333.) < .09 * band) alb *= .35;
-    alb *= 1. - wet * .5; alb *= 1. + wet * vec3(-.03, -.01, .02);
+    float wetA = f < 0. ? .62 : min(wet, .7);     // 水の底の砂もぬれて暗い(水ぎわの陸だけが暗くなりすぎないように)
+    alb *= 1. - wetA * .5; alb *= 1. + wetA * vec3(-.03, -.01, .02);
     gloss = max(gloss, wet * .35);
+    if (f < 0.) {
+      alb *= mix(vec3(1.), vec3(.64, .69, .55), smoothstep(1., 24., depth));                   // 深い所には細かい泥
+      float alg = smoothstep(.56, .74, fbm(p / 42. + 5.3, 3)) * smoothstep(2., 10., depth);
+      alb = mix(alb, vec3(.21, .28, .11) * (.75 + .5 * vn(p / 3.)), alg * .75);                 // 藻の膜
+      if (h21(p * .8 + 51.) < .03) alb *= .55;                                                   // 沈んだ細かなごみ
+    }
   }
   vec3 n = normalize(vec3(-dZ, 1.));
   float ndl = max(dot(n, SUN), 0.);
-  float sh = shadowAt(p, 0.);
+  float hb = -depth;                             // 水の底は水面(0)より下
+  float sh = shadowAt(p, hb);
   // 近くの小物による暗がり
   float ao = 1.;
-  for (int k = 0; k < 6; k++) { float a = float(k) * 1.047; ao -= step(2., shH(p + vec2(cos(a), sin(a)) * 9.)) * .05; }
+  for (int k = 0; k < 6; k++) { float a = float(k) * 1.047; ao -= step(hb + 2., shH(p + vec2(cos(a), sin(a)) * 9.)) * .05; }
   vec3 sky = SKYC * (.55 + .45 * n.z) * ao;
   vec3 sunL = SUNC * ndl * sh;
   vec3 hv = normalize(SUN + vec3(0, 0, 1));
   float spec = pow(max(dot(n, hv), 0.), 10. + gloss * 260.) * (.03 + gloss * .6) * sh;
   vec3 col = alb * (sunL + sky) + spec * SUNC * 1.3;
   float amb = clamp(lum(alb * sky) / max(lum(col), 1e-3), 0., 1.);
-  float depth = max(0., -Z);
-  if (f < 0.) depth = max(depth, .06);
   o0 = vec4(col * .5, 1.);
   o1 = vec4(clamp(depth / 40., 0., 1.), gloss, amb, wet);
 }`;
@@ -115,10 +165,10 @@ void main() {
   /* --- 楕円体(球の代役)。区画への焼き込み・毎フレームの生き物の両方で使う --- */
   const IMP_VS = `#version 300 es
 in vec2 aC; in vec4 a0; in vec4 a1; in vec4 a2; in vec4 a3;
-uniform vec4 uView; uniform float uFlip, uPx;
+uniform vec4 uView; uniform float uFlip, uPx; uniform int uBake;
 out vec2 vD; out vec2 vW; flat out vec4 v0; flat out vec4 v1; flat out vec4 v2; flat out vec4 v3;
 void main() {
-  float R = max(a1.x, a1.y) * 1.03 + uPx;
+  float R = max(a1.x, a1.y) * 1.03 + uPx + (uBake == 0 && a0.z < 0. ? min(6., -a0.z * .2) : 0.);   // 水の中の物は、ゆらぐ分だけ広く
   vec2 w = a0.xy + aC * R;
   vD = aC * R; vW = w; v0 = a0; v1 = a1; v2 = a2; v3 = a3;
   gl_Position = vec4((w.x - uView.x) * uView.z - 1., uFlip * ((w.y - uView.y) * uView.w - 1.), 0, 1);
@@ -130,8 +180,11 @@ in vec2 vD; in vec2 vW; flat in vec4 v0; flat in vec4 v1; flat in vec4 v2; flat 
 uniform int uBake; uniform float uTime;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 void main() {
+  // 水面より下にある物は、水面の波で屈折して輪郭がゆらぐ(毎フレーム描く生き物だけ)
+  vec3 wv = vec3(0.); vec2 vd = vD;
+  if (uBake == 0 && v0.z < 2.) { wv = waveG(vW, uTime); vd -= wv.xy * clamp(-v0.z, 0., 30.) * 1.5 * clamp(-v0.z / 3., 0., 1.); }
   float ca = cos(v1.z), sa = sin(v1.z);
-  float u = vD.x * ca + vD.y * sa, v = -vD.x * sa + vD.y * ca;
+  float u = vd.x * ca + vd.y * sa, v = -vd.x * sa + vd.y * ca;
   float rx = v1.x, ry = v1.y, mat = v1.w;
   vec2 e = vec2(u / rx, v / ry); float r2 = dot(e, e);
   float hz = v0.w * min(rx, ry), h; vec3 n;
@@ -147,11 +200,11 @@ void main() {
     vec3 nl = normalize(vec3(u / (rx * rx), v / (ry * ry), w / max(hz, .01)));
     n = vec3(nl.x * ca - nl.y * sa, nl.x * sa + nl.y * ca, nl.z);
   }
-  vec3 alb = v2.rgb; float gloss = .1, sss = 0., bumpK = 0.;
+  vec3 alb = v2.rgb; float gloss = .1, sss = 0., bumpK = 0., wetS = 0.;
   vec2 P = vec2(v2.w + u, v + v3.y);         // 体に沿った座標(模様が体に貼りつく)
   float lat = abs(P.y) / max(v3.w, 1.);
   if (mat < 10.5) {                          // 両生類のような皮ふ。模様は細胞ステージの生き物の名残で変わる
-    float vv = floor((mat - 10.) * 20. + .5), bandK = 1.;
+    float vv = floor((mat - 10.) * 20. + .5), bandK = 1.; wetS = clamp(((mat - 10.) * 20. - vv) * 4., 0., 1.);   // 端数はぬれ具合
     if (vv < .5) { vec2 w1 = wor(P / 18. + v3.x); alb *= 1. - smoothstep(.42, .30, w1.x) * .55; }                         // クマムシ: まだら
     else if (vv < 1.5) { alb *= 1. - smoothstep(.45, .7, fbm(P / 14. + v3.x, 3)) * .32; bandK = .4; }                    // ワムシ: やわらかなむら
     else if (vv < 2.5) { if (h21(P * .7 + 3.) > .84) alb *= .55; if (h21(P * .7 + 9.) > .9) alb *= 1.25; bandK = .5; }    // ゾウリムシ: 細かい斑点
@@ -164,12 +217,13 @@ void main() {
     float mouth = v3.z * smoothstep(.8, .9, lat) * smoothstep(1., .93, lat); alb *= 1. - mouth * .5;
     gloss = .62; sss = .5; bumpK = 1.;
   } else if (mat < 11.5) {                   // 脚
+    wetS = clamp((mat - 11.) * 4., 0., 1.);
     alb *= .9 + .25 * fbm(P / 8., 2);
     if (v3.z >= 3.) alb = mix(alb, vec3(.62, .54, .40), .8);
     gloss = .55; sss = .5; bumpK = .7;
   } else if (mat < 12.5) {                   // 目
     float rad = sqrt(r2);
-    alb = rad < .42 ? vec3(.02) : (rad > .86 ? vec3(.10, .09, .07) : v2.rgb * (.75 + .4 * vn(vD * 3.)));
+    alb = rad < .42 ? vec3(.02) : (rad > .86 ? vec3(.10, .09, .07) : v2.rgb * (.75 + .4 * vn(vd * 3.)));
     gloss = 1.4;
   } else if (mat < 13.5) { gloss = .45; sss = .15; }       // とげ・爪
   else if (mat < 14.5) { gloss = .9; sss = .3; }           // 発電器官
@@ -204,11 +258,13 @@ void main() {
   else if (mat < 53.5) {                     // 落ち葉
     float uu = e.x, vv = e.y, hw = pow(max(1. - uu * uu, 0.), .75) * (1. - .22 * uu), q = abs(vv) / max(hw, .02);
     float mid = exp(-pow(vv / .05, 2.)), vein = clamp(cos((abs(vv) * 1.4 - uu) * 9.) - .86, 0., 1.) * 3.;
-    float spot = clamp((vn(vD / 5. + v3.x) - .68) * 4., 0., 1.);
+    float spot = clamp((vn(vd / 5. + v3.x) - .68) * 4., 0., 1.);
     alb *= (1. - mid * .35 - vein * .12 - spot * .35) * (1. - smoothstep(.8, 1., q) * .2); gloss = .1;
-  } else if (mat < 54.5) { if (vn(vD * 1.3 + v3.x) > .72) alb *= .55; if (h21(vD * 2. + v3.x) > .85) alb *= .7; gloss = .5; sss = .3; }   // 卵
+  } else if (mat < 54.5) { if (vn(vd * 1.3 + v3.x) > .72) alb *= .55; if (h21(vd * 2. + v3.x) > .85) alb *= .7; gloss = .5; sss = .3; }   // 卵
   else if (mat < 55.5) { if (r2 < .05) alb = vec3(.18, .14, .06); gloss = .9; sss = .4; }  // 木の実
-  else { alb *= 1. + .1 * sin(v * 3. + v3.x); gloss = .05; }                                // 巣の枯れ草
+  else if (mat < 56.5) { alb *= 1. + .1 * sin(v * 3. + v3.x); gloss = .05; }               // 巣の枯れ草
+  else { float rr = sqrt(r2); alb *= .82 + .3 * (1. - rr) + .12 * vn(vd * 2. + v3.x); gloss = .85; sss = .5; }   // 浮き草
+  if (wetS > 0.) { alb *= 1. - .25 * wetS; gloss += .75 * wetS; if (h21(vd * 1.6 + v3.x) > .9) gloss += .9 * wetS; }   // ぬれた皮ふ: 暗く、つやが出て、水滴が光る
   if (bumpK > 0.) {                          // 皮ふのいぼ
     vec2 q0 = P / 2.6;
     float b0 = pow(1. - clamp(wor(q0).x, 0., 1.), 2.), bx = pow(1. - clamp(wor(q0 + vec2(.25, 0)).x, 0., 1.), 2.), by = pow(1. - clamp(wor(q0 + vec2(0, .25)).x, 0., 1.), 2.);
@@ -225,10 +281,22 @@ void main() {
   vec3 col = alb * (SUNC * dif * sh + SKYC * (.55 + .45 * n.z) * ao) + spec * SUNC * 1.3;
   col += sss * pow(clamp(1. - n.z, 0., 1.), 1.5) * vec3(.30, .14, .07) * .6 * sh;
   if (mat > 13.5 && mat < 14.5) col += vec3(.30, .55, .75) * (.55 + .45 * sin(uTime * 15. + v3.x * 3.)) * .7;
-  gl_FragDepth = 1. - h / 1200.;
-  o0 = vec4(col * .5, 1.);
   float amb = clamp(lum(alb * SKYC * (.55 + .45 * n.z) * ao) / max(lum(col), 1e-3), 0., 1.);
-  o1 = vec4(0., gloss, amb, 0.);
+  // 水の中か(水面は高さ 0)。陸でも足先は 0 より少し下になるので、場所で確かめる
+  float uw = 0.;
+  if (h < 1.6) uw = step(shoreF(vW), 0.);
+  if (uw > .5 && uBake == 0) {
+    if (h < 0.) {                            // 水面より下: 水が色を吸い、底と同じ光の網目が映る
+      float d = -h; vec3 Tr = exp(-d * WK * 1.6);
+      float cs = causAt(vW, uTime, d);
+      col = col * (1. + cs * 1.2 * sh * SUNC) * Tr + WCOL * (1. - Tr) * (.7 + .3 * sh);
+      col = waterTop(col, vW, wv.xy + fineG(vW, uTime, wv.z) * .5, uTime, sh);
+    }
+    col += vec3(.85, .92, 1.) * exp(-h * h / .8) * .2 * (.4 + .6 * sh);   // 水ぎわの明るい線
+  }
+  gl_FragDepth = 1. - (h + 100.) / 1300.;   // 水の底より下(負の高さ)まで表せるように
+  o0 = vec4(col * .5, 1.);
+  o1 = vec4(uw > .5 && h < 0. ? clamp(-h / 40., 0., 1.) : 0., gloss, amb, 0.);   // 焼き込み: 水に沈んだ部分は、水の深さとして渡す
 }`;
 
   /* --- 影の地図: 楕円体を太陽の向きに地面へ投影し、その点の真上で光をさえぎる高さを記録する --- */
@@ -258,8 +326,8 @@ void main() {
   float b = 2. * (u0 * du / (rx * rx) + w0 * dw / (ry * ry) - v0.z / (hz * hz));
   float c = u0 * u0 / (rx * rx) + w0 * w0 / (ry * ry) + v0.z * v0.z / (hz * hz) - 1.;
   float D = b * b - 4. * a * c; if (D < 0.) discard;
-  float t = (-b + sqrt(D)) / (2. * a); if (t <= .5) discard;
-  o = vec4(t / 600., 0, 0, 1);
+  float t = (-b + sqrt(D)) / (2. * a); if (t <= -62.) discard;
+  o = vec4(min(t + 64., 463.) / 464., 0, 0, 1);
 }`;
 
   /* --- 毎フレーム: 区画を貼り、水を動かし、生き物の影を落とす --- */
@@ -273,44 +341,78 @@ ${SHADOW_FN}
 in vec2 vP; uniform sampler2D uA; uniform sampler2D uB; uniform vec4 uTile; uniform float uTime;
 out vec4 o;
 void main() {
-  vec2 uv = (vP - uTile.xy) / uTile.z;
+  vec2 uv = (vP - uTile.xy) / uTile.z, p = vP;
   vec4 A = texture(uA, uv), B = texture(uB, uv);
   vec3 col = A.rgb * 2.;
   float depth = B.r * 40., amb = B.b;
   if (depth > .05) {
-    // 水面のゆらぎ → 底のゆがみ、光の網目、きらめき
-    vec2 p = vP, t1 = vec2(6., 3.) * uTime, t2 = vec2(-4., 7.) * uTime;
-    float e = 1.5;
-    float w0 = fbm((p + t1) / 26., 3) * 1.4 + fbm((p + t2) / 7., 2) * .45;
-    float wx = fbm((p + vec2(e, 0) + t1) / 26., 3) * 1.4 + fbm((p + vec2(e, 0) + t2) / 7., 2) * .45;
-    float wy = fbm((p + vec2(0, e) + t1) / 26., 3) * 1.4 + fbm((p + vec2(0, e) + t2) / 7., 2) * .45;
-    vec2 g = vec2(wx - w0, wy - w0) / e;
-    vec2 ruv = clamp(uv - g * depth * 2.2 / uTile.z, 0.001, .999);
-    vec3 bot = texture(uA, ruv).rgb * 2.;
-    float n1 = vn((p + uTime * vec2(9, 4)) / 11.), n2 = vn((p - uTime * vec2(5, 8)) / 11. + 40.);
-    float n3 = vn((p + uTime * vec2(-7, 6)) / 5.), n4 = vn((p - uTime * vec2(6, -5)) / 5. + 70.);
-    float caus = pow(clamp(1. - abs(n1 - n2) * 5.5, 0., 1.), 7.) + .5 * pow(clamp(1. - abs(n3 - n4) * 6., 0., 1.), 8.);
-    float shb = shadowAt(p, -depth);
-    caus *= clamp(depth / 3., 0., 1.) * exp(-depth * .03) * shb;
-    bot = bot * (amb + (1. - amb) * shb) * (1. + caus * 1.1 * SUNC);
-    vec3 Tr = exp(-depth * vec3(.055, .036, .042));
-    vec3 wc = bot * Tr + vec3(.11, .16, .12) * (1. - Tr);
-    vec3 nw = normalize(vec3(-g * .9, 1.)), hv = normalize(SUN + vec3(0, 0, 1));
-    wc += pow(max(dot(nw, hv), 0.), 900.) * 9. * SUNC * step(.3, depth) * shb;
-    wc += SKYC * (.025 + .05 * (1. - nw.z) * 30.) * .5;
-    vec2 fw = wor((p + uTime * vec2(3, 1)) / 2.2);
-    float foam = step(fw.x, .32) * smoothstep(5., 0., depth) * step(.45, vn((p + uTime * 4.) / 16.));
-    wc = mix(wc, vec3(.82), foam * .7);
+    // --- 水 ---
+    vec3 wv = waveG(p, uTime);
+    vec2 g = wv.xy * (.3 + .7 * smoothstep(.05, 3.5, depth));       // 浅い所ほど波は小さい
+    // 岸へ寄せる小さな波: 深さの等高線に沿った筋が、浅い方へ進む
+    float near = smoothstep(7., .4, depth), crest = 0.;
+    vec2 dn = vec2(0.);
+    if (near > 0.) {
+      float px = 3. / uTile.z;
+      dn = vec2(texture(uB, uv + vec2(px, 0)).r - texture(uB, uv - vec2(px, 0)).r, texture(uB, uv + vec2(0, px)).r - texture(uB, uv - vec2(0, px)).r);
+      dn /= max(length(dn), 1e-5);                                   // 沖の向き
+      float ph = depth * 4.2 + uTime * 2.4 + (fbm(p / 46., 2) - .5) * 6.;
+      crest = cos(ph);
+      g += dn * .16 * sin(ph) * near * (.4 + .6 * vn(p / 30. - uTime * .2));
+    }
+    vec2 gf = fineG(p, uTime, wv.z);
+    // 底: 波で屈折してゆがんだ位置を読む
+    vec2 off = -(g + gf * .15) * depth * 1.5;
+    vec2 ruv = clamp(uv + off / uTile.z, .001, .999);
+    vec4 Ar = texture(uA, ruv), Br = texture(uB, ruv);
+    float dr = max(Br.r * 40., .05);
+    vec2 pb = p + off;
+    float shb = shadowAt(pb, -dr);                                   // 生き物や浮き草の影は、深さの分だけずれて底に落ちる
+    vec3 bot = Ar.rgb * 2. * (Br.b + (1. - Br.b) * shb);
+    float c1 = causAt(pb, uTime, dr);
+    bot *= 1. + c1 * vec3(1.05, 1., .9) * shb * 1.25 * SUNC;          // 光の網目
+    vec3 Tr = exp(-dr * WK * 1.6);
+    vec3 wc = bot * Tr + WCOL * (1. - Tr) * (.7 + .3 * shb);
+    wc = waterTop(wc, p, g + gf * .5, uTime, shadowAt(p, 0.));
+    // 水ぎわ: 寄せる波の頭が白く砕け、細かな泡がたまる
+    float edge = smoothstep(1.4, .06, depth);
+    if (edge > .01) {                                                // (泡の計算は水ぎわだけ)
+      vec2 fw = wor((p + uTime * vec2(2.2, .8)) / 1.9);
+      float bub = step(fw.x, .22 + .12 * edge) * step(.5, vn(p / 14. + uTime * .15));
+      float brk = smoothstep(.45, .8, vn(p / 26. + uTime * .1));    // 波の頭は所々でだけ砕ける
+      float foam = edge * (smoothstep(.8, 1., crest) * brk * (.5 + .5 * vn(p / 3. + uTime)) + bub * .6);
+      wc = mix(wc, vec3(.86, .87, .84), clamp(foam, 0., 1.) * .7);
+    }
     col = wc;
   } else {
-    float s = shadowAt(vP, 0.);
+    // --- 陸 ---
+    float s = shadowAt(p, 0.);
     col = col * (amb + (1. - amb) * s) * mix(vec3(.9, .97, 1.15), vec3(1.), s);
     // 生き物の足もとの暗がり
     float occ = 0.;
-    for (int k = 0; k < 6; k++) { float a = float(k) * 1.047 + .4; occ += step(3., shH(vP + vec2(cos(a), sin(a)) * 13.)); }
+    for (int k = 0; k < 6; k++) { float a = float(k) * 1.047 + .4; occ += step(3., shH(p + vec2(cos(a), sin(a)) * 13.)); }
     col *= 1. - occ / 6. * .3;
-    // ぬれた砂のつやが光とともにわずかに揺れる
-    if (B.a > .3) col *= 1. + (vn(vP / 9. + uTime * .3) - .5) * .04 * B.a;
+    if (B.a > .3) {
+      float f = shoreF(p);
+      if (f < 30.) {
+        // 打ち寄せては引く薄い水の膜。引いたあとの砂は、しばらく空を映して光る
+        float vary = .7 + .5 * vn(p / 34.);
+        float ph = uTime * .85 + fbm(p / 90., 2) * 8.;
+        float lvl = (3. + 12. * (.5 + .5 * sin(ph))) * vary;
+        float film = smoothstep(lvl + .9, lvl - .9, f);
+        float shine = smoothstep(17. * vary + 4., 17. * vary - 6., f) * (1. - film);
+        vec3 wv = waveG(p, uTime);
+        vec2 g = wv.xy * .2 + fineG(p, uTime, wv.z) * .3;
+        vec3 under = col * (1. - .07 * film);                        // ごく薄い膜なので、色はほとんど吸わない
+        col = mix(col, waterTop(under, p, g * film + vec2(.02), uTime, s) + SKYC * .3, film * .9);   // 膜は空を映して少し明るい
+        col += SKYC * .5 * shine * (.5 + .5 * vn(p / 9. + uTime * .2)) + SUNC * pow(max(dot(normalize(vec3(-g, 1.)), normalize(SUN + vec3(0, 0, 2.2))), 0.), 400.) * 3. * shine * s;
+        float front = exp(-pow((f - lvl) / 1.2, 2.)) * step(.38, vn(p / 2.3 + vec2(uTime * .4, 0.)));
+        vec2 fw = wor(p / 1.7 + 9.);
+        front = max(front, exp(-pow((f - lvl) / 3., 2.)) * step(fw.x, .18) * .8);
+        col = mix(col, vec3(.88, .88, .85), front * .7);
+      }
+      col *= 1. + (vn(p / 9. + uTime * .3) - .5) * .04 * B.a;        // ぬれた砂のつやが光とともにわずかに揺れる
+    }
   }
   o = vec4(col * .5, 1.);
 }`;
@@ -346,6 +448,30 @@ void main() {
   float k = mix(1., r * (1. - min(-d0, 2.) * .06 * (1. + wet)), fade);
   if (abs(d0) < .02) discard;
   o = vec4(vec3(.5 * k), 1.);
+}`;
+
+  /* --- 水面の波紋: 足や体が水を押した所から広がる輪。下の色に掛け合わせる(0.5 で変化なし)。
+     深さは水面(高さ 0)に置くので、水から出ている体の部分には隠れ、沈んだ部分の上には重なる --- */
+  const RIP_VS = `#version 300 es
+in vec2 aC; in vec4 p0; in vec4 p1; uniform vec4 uView; out vec2 vL; flat out vec4 v0; flat out vec4 v1;
+void main() { float age = p1.w; float R = (4. + age * 26.) * p0.w + 16. * p0.w + 6.; vec2 w = p0.xy + aC * R; vL = aC * R; v0 = p0; v1 = p1;
+  gl_Position = vec4((w.x - uView.x) * uView.z - 1., -((w.y - uView.y) * uView.w - 1.), .846, 1); }`;
+  const RIP_FS = `#version 300 es
+precision highp float;
+in vec2 vL; flat in vec4 v0; flat in vec4 v1; out vec4 o;
+const vec3 SUN = normalize(vec3(-.52, -.62, .58));
+void main() {
+  float age = v1.w, life = v1.x, s = v0.w;
+  if (age < 0. || age > life) discard;
+  float R = (4. + age * 26.) * s, d = length(vL), x = d - R, sig = (2.4 + age * 5.) * s;
+  float env = exp(-x * x / (2. * sig * sig)) * smoothstep(v1.z, v1.z * .6, R);   // 岸に近い輪は、岸に届く前に消す
+  if (env < .015) discard;
+  float k = 6.2832 / ((6.5 + age * 4.) * s);
+  float amp = v1.y * pow(1. - age / life, 1.5) / (1. + R * .025);
+  vec2 g = vL / max(d, 1e-3) * cos(x * k) * env * amp * 2.3;
+  float lit = dot(normalize(vec3(-g, 1.)), SUN) - SUN.z;
+  float m = 1. + lit * 2.4 + max(lit, 0.) * 4.;
+  o = vec4(vec3(.5 * clamp(m, .5, 1.9)), 1.);
 }`;
 
   /* --- 仕上げ: 明部を丸め、にじみ、周辺の色ずれと減光、粒状感 --- */
@@ -412,6 +538,7 @@ void main() {
         shd: compile(SHD_VS, SHD_FS, ['aC', 'a0', 'a1']),
         tile: compile(TILE_VS, TILE_FS, ['aC']),
         print: compile(PRINT_VS, PRINT_FS, ['aC', 'p0', 'p1']),
+        rip: compile(RIP_VS, RIP_FS, ['aC', 'p0', 'p1']),
         post: compile(QUAD_VS, POST_FS, ['aC']),
       };
       return { gl, P, tex, fbo, depthRb };

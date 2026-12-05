@@ -3,7 +3,7 @@
 const CR = (() => {
   const W = CRW, TILE = W.TILE, M = W.MARGIN;
   let R = null, ok = null, cam = { x: 0, y: 0 }, zoom = 1, T = 0;
-  const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
+  const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], ripples: [], hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
   const poseName = p => p === 'sprawl' ? tt('cr.pose.sprawl') : p === 'balance' ? tt('cr.pose.balance') : tt('cr.pose.upright');
   const abName = d => d === 'carn' ? tt('cr.ab.roar') : d === 'herb' ? tt('cr.ab.hide') : tt('cr.ab.call');
   const abDesc = d => d === 'carn' ? tt('cr.ab.roar.d') : d === 'herb' ? tt('cr.ab.hide.d') : tt('cr.ab.call.d');
@@ -26,6 +26,12 @@ const CR = (() => {
     R.vaoPrint = gl.createVertexArray(); gl.bindVertexArray(R.vaoPrint);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.printBuf);
+    for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+    R.ripBuf = gl.createBuffer(); R.ripArr = new Float32Array(160 * 8);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.ripBuf); gl.bufferData(gl.ARRAY_BUFFER, R.ripArr.byteLength, gl.DYNAMIC_DRAW);
+    R.vaoRip = gl.createVertexArray(); gl.bindVertexArray(R.vaoRip);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.ripBuf);
     for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
     R.vaoQuad = gl.createVertexArray(); gl.bindVertexArray(R.vaoQuad);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -80,6 +86,21 @@ const CR = (() => {
     const gl = R.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(prog.u.uSh, unit); gl.uniform4f(prog.u.uShM, ox, oy, 1 / size[0], 1 / size[1]);
   }
+  /* 水の深さ: 8 単位ごとの格子に覚えておき、間は直線で補う(体の球 1 個ずつに使うので速さが大事) */
+  const DC = new Map(), DCS = 8;
+  function dcell(ix, iy) { const k = ix * 1048576 + iy; let v = DC.get(k); if (v === undefined) { if (DC.size > 250000) DC.clear(); v = W.depthAt(ix * DCS, iy * DCS); DC.set(k, v); } return v; }
+  function depthBil(x, y) {
+    const fx = x / DCS, fy = y / DCS, ix = Math.floor(fx), iy = Math.floor(fy), u = fx - ix, v = fy - iy;
+    const a = dcell(ix, iy), b = dcell(ix + 1, iy), c = dcell(ix, iy + 1), d = dcell(ix + 1, iy + 1);
+    return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+  }
+  // 生き物は水の底を歩く: 体の球をその場所の深さだけ下げる。深すぎる所では cap で止めて、浮いて泳ぐ
+  function sinkRange(n0, n1, cap) {
+    const a = R.dyn.a;
+    for (let i = n0; i < n1; i++) { const o = i * 16, d = depthBil(a[o], a[o + 1]); if (d > 0) a[o + 2] -= Math.min(d, cap); }
+  }
+  const nearWater = (c, r) => W.shoreF(c.x, c.y) < r;
+  const capOf = c => c.len * .08;   // 体の背が少し出るくらいまで沈む
   /* 区画を 1 枚焼く: 小物の影 → 地面 → 小物 */
   function bakeTile(tx, ty) {
     const gl = R.gl, P = R.P, ox = tx * TILE - M, oy = ty * TILE - M, sz = R.shSize, sox = ox - R.SHM, soy = oy - R.SHM;
@@ -111,7 +132,7 @@ const CR = (() => {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.useProgram(P.imp.p);
     gl.uniform4f(P.imp.u.uView, ox, oy, 2 / (TILE + 2 * M), 2 / (TILE + 2 * M)); gl.uniform1f(P.imp.u.uFlip, 1); gl.uniform1f(P.imp.u.uPx, 1 / R.dens);
-    gl.uniform1f(P.imp.u.uTime, 0);
+    gl.uniform1f(P.imp.u.uTime, 0); gl.uniform1i(P.imp.u.uBake, 1);
     setShadowUniforms(P.imp, R.shTex, sox, soy, [sz, sz], 0);
     gl.bindVertexArray(R.vaoImp); drawPropsAround(tx, ty);
     gl.disable(gl.DEPTH_TEST);
@@ -143,10 +164,22 @@ const CR = (() => {
     const D = R.dyn; D.clear();
     for (const list of S.berries.values()) for (const b of list) if (!b.gone && near(b, 60)) D.push(b.x, b.y, 2.4, .95, 3.4, 3.4, b.a, 55, b.c, 0, b.seed);
     for (const h of S.herds.values()) for (const g of h) if (near(g, 300)) W.emitGrazer(D, g);
-    for (const b of S.beetles) if (!b.gone && near(b, 300)) W.emitBeetle(D, b);
-    for (const p of S.preds) if (near(p, 700)) W.emitTetra(D, p);
-    for (const k of S.kin) W.emitTetra(D, k);
-    if (S.player && !(S.dead > 0)) W.emitTetra(D, S.player);
+    const emit = (c, fn, cap) => { const n0 = D.n; fn(D, c); if (nearWater(c, (c.len || 60) + 60)) sinkRange(n0, D.n, cap); };
+    for (const b of S.beetles) if (!b.gone && near(b, 300)) emit(b, W.emitBeetle, 3 * b.sc);
+    for (const p of S.preds) if (near(p, 700)) emit(p, W.emitTetra, capOf(p));
+    for (const k of S.kin) emit(k, W.emitTetra, capOf(k));
+    if (S.player && !(S.dead > 0)) emit(S.player, W.emitTetra, capOf(S.player));
+    // 水面に浮かぶ落ち葉と浮き草: ゆっくり流れ、少し回る
+    for (let ty = Math.floor((vy - 60) / TILE); ty <= Math.floor((vy + hh * 2 + 60) / TILE); ty++) for (let tx = Math.floor((vx - 60) / TILE); tx <= Math.floor((vx + hw * 2 + 60) / TILE); tx++) {
+      const g = R.gen.get(tx + ',' + ty); if (!g || !g.floats) continue;
+      for (const fl of g.floats) {
+        const x = fl.x + Math.sin(T * .05 + fl.s) * 14 + Math.sin(T * .13 + fl.s * 1.7) * 3 + Math.sin(T * .4 + fl.j) * .5, y = fl.y + Math.cos(T * .04 + fl.s * 1.3) * 11 + Math.cos(T * .35 + fl.j) * .5;
+        if (x < vx - 40 || x > vx + hw * 2 + 40 || y < vy - 40 || y > vy + hh * 2 + 40) continue;
+        const a = fl.a + Math.sin(T * .08 + fl.s) * .5;
+        if (fl.k === 0) D.push(x, y, -.6, 1, fl.L / 2, fl.L * .22, a, 53, fl.c, 0, fl.s);
+        else D.push(x, y, -.35, .32, fl.L, fl.L * .88, a, 57, fl.c, 0, fl.s + fl.j);
+      }
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf);
     if (D.a.byteLength > R.dynCap) { gl.bufferData(gl.ARRAY_BUFFER, D.a.byteLength, gl.DYNAMIC_DRAW); R.dynCap = D.a.byteLength; }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.a, 0, D.n * 16);
@@ -204,13 +237,25 @@ const CR = (() => {
     // 5. 生き物
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.useProgram(P.imp.p);
-    gl.uniform4f(P.imp.u.uView, vx, vy, 1 / hw, 1 / hh); gl.uniform1f(P.imp.u.uFlip, -1); gl.uniform1f(P.imp.u.uPx, 1 / (zd * R.SS)); gl.uniform1f(P.imp.u.uTime, T);
+    gl.uniform4f(P.imp.u.uView, vx, vy, 1 / hw, 1 / hh); gl.uniform1f(P.imp.u.uFlip, -1); gl.uniform1f(P.imp.u.uPx, 1 / (zd * R.SS)); gl.uniform1f(P.imp.u.uTime, T); gl.uniform1i(P.imp.u.uBake, 0);
     setShadowUniforms(P.imp, R.dshTex, sox, soy, [ssx, ssy], 2);
     gl.bindVertexArray(R.vaoDyn); gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf);
     for (let i = 0; i < 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, i * 16);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, D.n);
+    // 6. 水面の波紋(水から出た体の部分には隠れる)
+    if (S.ripples.length) {
+      const A = R.ripArr; let n = 0;
+      for (const r of S.ripples) { const age = T - r.t; if (age > r.life || !near(r, 120)) continue; A.set([r.x, r.y, r.t, r.s, r.life, r.amp, r.rmax, age], n * 8); n++; if (n >= 160) break; }
+      if (n) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, R.ripBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, A, 0, n * 8);
+        gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.DST_COLOR, gl.SRC_COLOR);
+        gl.useProgram(P.rip.p); gl.uniform4f(P.rip.u.uView, vx, vy, 1 / hw, 1 / hh);
+        gl.bindVertexArray(R.vaoRip); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+        gl.disable(gl.BLEND); gl.depthMask(true);
+      }
+    }
     gl.disable(gl.DEPTH_TEST);
-    // 6. 仕上げ
+    // 7. 仕上げ
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch);
     gl.useProgram(P.post.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.sceneTex);
     gl.uniform1i(P.post.u.uS, 0); gl.uniform2f(P.post.u.uR, R.sw, R.sh); gl.uniform1f(P.post.u.uTime, T); gl.uniform1f(P.post.u.uSS, R.SS);
@@ -248,13 +293,20 @@ const CR = (() => {
   }
 
   /* ---------- 進行 ---------- */
+  const uphill = (x, y) => Math.atan2(W.shoreF(x, y + 10) - W.shoreF(x, y - 10), W.shoreF(x + 10, y) - W.shoreF(x - 10, y));
   const angd = (a, b) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
   const SPEED = { sprawl: 135, balance: 178, upright: 108 };
+  function ripple(x, y, s, amp, life) {
+    const f = W.shoreF(x, y); if (f >= 0) return;
+    S.ripples.push({ x, y, t: T, s, amp, life, rmax: Math.max(8, -f * .75) });
+    if (S.ripples.length > 150) S.ripples.shift();
+  }
   function onStep(c, L) {
-    const f = W.shoreF(L.foot[0], L.foot[1]); if (f < -2) return;
+    const f = W.shoreF(L.foot[0], L.foot[1]);
+    if (f < 0) { ripple(L.foot[0], L.foot[1], c.len / 250, 1, 1.6); return; }   // 水の中の一歩は、足あとの代わりに波紋
     const g = R.gen.get(Math.floor(L.foot[0] / TILE) + ',' + Math.floor(L.foot[1] / TILE));
     if (g && g.moss.some(m => Math.hypot(L.foot[0] - m[0], L.foot[1] - m[1]) < m[2] * .75)) return;
-    S.prints.push({ x: L.foot[0], y: L.foot[1], a: c.a + (c.pp.biped > .5 ? 0 : L.side * .25 * (L.fore ? 1 : -1)), s: c.len / 260 * (c.pp.biped > .5 ? 1.05 : .95), toes: c.pp.biped > .5 ? 3 : (L.fore ? 4 : 5), wet: Math.max(0, Math.min(1, 1 - f / 80)), fade: 1, t: T });
+    S.prints.push({ x: L.foot[0], y: L.foot[1], a: c.a + (c.pp.biped > .5 ? 0 : L.side * .25 * (L.fore ? 1 : -1)), s: c.len / 260 * (c.pp.biped > .5 ? 1.05 : .95), toes: c.pp.biped > .5 ? 3 : (L.fore ? 4 : 5), wet: Math.max(0, Math.min(1, Math.max(1 - f / 80, (c.wet || 0) * .9))), fade: 1, t: T });
     if (S.prints.length > 260) S.prints.shift();
   }
   function update(dt) {
@@ -300,7 +352,7 @@ const CR = (() => {
       const d = Math.hypot(b.x - p.x, b.y - p.y);
       let v = 28, want = (b.wa += (Math.random() - .5) * dt * 3);
       if (d < 150 && !(S.dead > 0)) { want = Math.atan2(b.y - p.y, b.x - p.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; }
-      if (W.shoreF(b.x, b.y) < 40) want = Math.atan2(b.y - p.y, b.x - p.x) + Math.PI;
+      if (W.shoreF(b.x, b.y) < 40) want = uphill(b.x, b.y);   // 水に近づいたら、陸の高い方へ
       b.a += Math.max(-6 * dt, Math.min(6 * dt, angd(b.a, want)));
       b.v += (v - b.v) * (1 - Math.exp(-dt * 8));
       b.x += Math.cos(b.a) * b.v * dt; b.y += Math.sin(b.a) * b.v * dt; b.walk += b.v * dt / 30;
@@ -336,7 +388,7 @@ const CR = (() => {
       else if (q.flee > 0 || (q.sick > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 480)) { want = Math.atan2(q.y - p.y, q.x - p.x); v = q.flee > 0 ? 120 : 70; }
       else if (q.state === 'chase' && tgt) { want = Math.atan2(tgt.y - q.y, tgt.x - q.x); v = 150; }
       else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0 || q.sick > 0) v = 20; }
-      if (W.shoreF(q.x + Math.cos(q.a) * 120, q.y + Math.sin(q.a) * 120) < 30) want = q.a + Math.PI * .7;
+      { const ax = q.x + Math.cos(q.a) * 120, ay = q.y + Math.sin(q.a) * 120; if (W.shoreF(ax, ay) < 30) want = uphill(ax, ay); }   // 大きな肉食は水に入らない
       q.a += Math.max(-2.4 * dt, Math.min(2.4 * dt, angd(q.a, want)));
       q.v += (v - q.v) * (1 - Math.exp(-dt * 3));
       q.x += Math.cos(q.a) * q.v * dt; q.y += Math.sin(q.a) * q.v * dt;
@@ -347,6 +399,7 @@ const CR = (() => {
         else if (tgt === p && p.nodes.some((n, i) => i % 2 === 0 && Math.hypot(n.x - q.mouth.x, n.y - q.mouth.y) < 26)) { q.cd = 1.6; q.state = 'roam'; predBite(q); }
       }
     }
+    while (S.ripples.length && T - S.ripples[0].t > S.ripples[0].life) S.ripples.shift();
     // 足あとは時間とともに薄れる
     for (const pr of S.prints) pr.fade = Math.max(0, Math.min(1, 1 - (T - pr.t - 40) / 20));
     while (S.prints.length && S.prints[0].fade <= 0) S.prints.shift();
@@ -359,6 +412,18 @@ const CR = (() => {
     hud();
   }
   function tickTetra(c, dt) {
+    // 水: 深さで泳ぎに切り替わり、体はぬれ、動くと波紋と引き波が立つ
+    const cn = c.nodes[4], dC = depthBil(cn.x, cn.y), cap = capOf(c);
+    c.swim = (c.swim || 0) + ((dC > cap * .8 ? Math.min(1, (dC - cap * .8) / (cap * .5)) : 0) - (c.swim || 0)) * Math.min(1, dt * 2);
+    c.wet = dC > 1.5 ? 1 : Math.max(0, (c.wet || 0) - dt / 10);
+    if (dC > .8) {
+      c.wakeT = (c.wakeT || 0) - dt;
+      if (c.wakeT <= 0) {
+        const mv = Math.abs(c.v) > 15, h = c.nodes[0], k = c.nodes[2 + (Math.random() * 10 | 0)];
+        if (mv) { ripple(h.x + Math.cos(c.a) * 6, h.y + Math.sin(c.a) * 6, c.len / 220, .9, 1.7); ripple(k.x, k.y, c.len / 330, .6, 1.4); c.wakeT = .11; }
+        else { ripple(k.x, k.y, c.len / 400, .45, 1.8); c.wakeT = .9 + Math.random(); }
+      }
+    }
     c.t += dt; c.walk += c.v * dt / c.len * 6;
     const tp = W.POSES[c.pose], k = 1 - Math.exp(-dt * 3);
     for (const key in tp) c.pp[key] += (tp[key] - c.pp[key]) * k;
@@ -456,7 +521,7 @@ const CR = (() => {
     S.speedK = 1 + .07 * (Math.max(1, speedPts(b, tr.species)) - 1);
     S.player = W.mkTetra('amph', W.HOME.x + 70, W.HOME.y + 10, -.5, S.player ? S.player.pose : 'sprawl', tr);
     W.followChain(S.player);
-    S.kin = []; S.prints = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
+    S.kin = []; S.prints = []; S.ripples = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
     S.preds = []; S.beetles = []; S.herds.clear(); S.popT = 0;
     cam.x = S.player.x; cam.y = S.player.y; zoom = Math.max(.45, Math.min(1.4, Math.min(innerWidth, innerHeight) / 700));
     G.mode = 'creature'; G.phase = 'creature'; G.ptr.active = false; G.keys = {};

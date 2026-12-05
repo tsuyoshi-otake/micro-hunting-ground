@@ -12,7 +12,7 @@ const CRW = (() => {
   const fbm = (x, y, o) => { let s = 0, a = .5, t = 0; for (let i = 0; i < o; i++) { s += vn(x, y) * a; t += a; x = x * 2.03 + 17.1; y = y * 2.03 + 9.3; a *= .5; } return s / t; };
   // 水ぎわからの距離(正が陸)。大きなうねりで海岸・入り江・池ができ、細かいうねりで岸が入り組む
   const shoreF = (x, y) => (fbm(x / 1300, y / 1300, 3) - .43) * 1700 + (fbm(x / 180, y / 180, 3) - .5) * 70;
-  const depthAt = (x, y) => { const f = shoreF(x, y); if (f >= 0) return 0; return -(f * .085 + (fbm(x / 220, y / 220, 4) - .5) * 10); };
+  const depthAt = (x, y) => { const f = shoreF(x, y); if (f >= 0) return 0; return Math.max(.06, -(f * .085 + (fbm(x / 220, y / 220, 4) - .5) * 10)); };
 
   function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const hashT = (tx, ty, k) => (Math.imul(tx, 73856093) ^ Math.imul(ty, 19349663) ^ Math.imul(k, 83492791)) >>> 0;
@@ -71,13 +71,15 @@ const CRW = (() => {
     for (let k = (R() < .7 ? 1 : 0) + (R() < .3 ? 1 : 0); k > 0; k--) { const [x, y] = rp(); if (shoreF(x, y) > 190 && !nearNest(x, y, 140)) grass(x, y, 50 + (R() * 35 | 0), R() * Math.PI * 2, .35); }
     if (R() < .4) { const [x, y] = rp(); if (shoreF(x, y) > 230 && !nearNest(x, y, 160)) { bushes.push({ x, y, id: tx + ',' + ty, k: R() * 3 | 0 }); grass(x, y, 40, R() * 6.3, .15); } }
     // 小石: 水ぎわに多い
-    for (let k = 0; k < 30; k++) {
-      const [x, y] = rp(), f = shoreF(x, y);
-      if (f < 4 || (f > 260 && R() < .8) || nearNest(x, y, 30)) continue;
-      const rx = (3 + R() * 12) * (R() < .1 ? 1.7 : 1), ry = rx * (.55 + R() * .4);
-      I.push(x, y, -rx * .12, .62, rx, ry, R() * Math.PI, 50, [[.58, .56, .52], [.44, .41, .37], [.66, .60, .50], [.36, .37, .37], [.72, .70, .66], [.52, .42, .34]][R() * 6 | 0], 0, R() * 100, 0, f < 60 ? .3 : .08);
+    // (水の底にも沈む。底の石は藻をかぶって緑がかる)
+    for (let k = 0; k < 34; k++) {
+      const [x, y] = rp(), f = shoreF(x, y), under = f < 0;
+      if ((f >= 0 && f < 4) || (under && (f < -380 || R() < .45)) || (f > 260 && R() < .8) || nearNest(x, y, 30)) continue;
+      const rx = (3 + R() * 12) * (R() < .1 ? 1.7 : 1), ry = rx * (.55 + R() * .4), zb = under ? -depthAt(x, y) : 0;
+      const pc = [[.58, .56, .52], [.44, .41, .37], [.66, .60, .50], [.36, .37, .37], [.72, .70, .66], [.52, .42, .34]][R() * 6 | 0];
+      I.push(x, y, zb - rx * .12, .62, rx, ry, R() * Math.PI, 50, under ? [pc[0] * .78, pc[1] * .86, pc[2] * .7] : pc, 0, R() * 100, 0, under ? .2 : (f < 60 ? .3 : .08));
     }
-    const twig = (x, y, a, L, r, col, mat = 51) => { const n = Math.ceil(L / Math.max(.9, r * .6)); for (let i = 0; i <= n; i++) { const t = i / n; I.push(x + Math.cos(a) * L * t, y + Math.sin(a) * L * t, r * .2, .9, r * (1 - .3 * t), r * (1 - .3 * t), a, mat, col, L * t, x % 50); } };
+    const twig = (x, y, a, L, r, col, mat = 51, zb = 0) => { const n = Math.ceil(L / Math.max(.9, r * .6)); for (let i = 0; i <= n; i++) { const t = i / n; I.push(x + Math.cos(a) * L * t, y + Math.sin(a) * L * t, zb + r * .2, .9, r * (1 - .3 * t), r * (1 - .3 * t), a, mat, col, L * t, x % 50); } };
     for (let k = 0; k < 2; k++) { const [x, y] = rp(); if (R() < .65 && shoreF(x, y) > 40) twig(x, y, R() * Math.PI, 50 + R() * 110, 1.8 + R() * 1.8, [.40 * (.94 + R() * .12), .30, .20]); }
     for (let k = 0; k < 2; k++) {
       const [x, y] = rp(); if (R() > .6 || shoreF(x, y) < 120) continue; const L = 42 + R() * 36, a = R() * Math.PI * 2;
@@ -85,9 +87,35 @@ const CRW = (() => {
       twig(x - Math.cos(a) * L * .5, y - Math.sin(a) * L * .5, a + Math.PI, L * .16, .8, [.4, .3, .2]);
     }
     for (let k = 0; k < 45; k++) {
-      const [x, y] = rp(), f = shoreF(x, y); if (f < 20) continue;
-      const c = [[.26, .20, .14], [.36, .30, .20], [.18, .16, .12], [.55, .50, .40]][R() * 4 | 0];
-      if (R() < .5) twig(x, y, R() * Math.PI, 3 + R() * 7, .4 + R() * .4, c); else { const r = .8 + R() * 1.6; I.push(x, y, 0, .5, r, r * (.6 + R() * .4), R() * 3, 50, c, 0, R() * 100, 0, .05); }
+      const [x, y] = rp(), f = shoreF(x, y); if (f < 20 && (f > -3 || R() < .55)) continue;
+      const zb = f < 0 ? -depthAt(x, y) : 0, c0 = [[.26, .20, .14], [.36, .30, .20], [.18, .16, .12], [.55, .50, .40]][R() * 4 | 0], c = f < 0 ? c0.map(v => v * .72) : c0;
+      if (R() < .5) twig(x, y, R() * Math.PI, 3 + R() * 7, .4 + R() * .4, c, 51, zb); else { const r = .8 + R() * 1.6; I.push(x, y, zb, .5, r, r * (.6 + R() * .4), R() * 3, 50, c, 0, R() * 100, 0, .05); }
+    }
+    // 水の底: 沈んで黒ずんだ落ち葉と、流れになびく水草
+    for (let k = 0; k < 3; k++) {
+      const [x, y] = rp(), f = shoreF(x, y); if (f > -8 || f < -420 || R() < .4) continue;
+      const L = 34 + R() * 34; I.push(x, y, -depthAt(x, y) + .3, 1, L / 2, L * .22, R() * 6.3, 53, [[.32, .22, .12], [.40, .30, .15], [.26, .20, .12]][R() * 3 | 0], 0, R() * 100);
+    }
+    if (R() < .5) {
+      const [cx, cy] = rp(), f = shoreF(cx, cy);
+      if (f < -45 && f > -340) {
+        const zb = -depthAt(cx, cy) + 1.2, lean = R() * 6.3, n = 14 + (R() * 12 | 0);
+        for (let b = 0; b < n; b++) {
+          let a = lean + (R() - .5) * 1.1, x = cx + (R() - .5) * 16, y = cy + (R() - .5) * 16;
+          const L = 40 + R() * 80, curl = (R() < .5 ? -1 : 1) * (.004 + R() * .01), g = .8 + R() * .4, seed = R() * 50, steps = Math.floor(L / 2.2);
+          for (let i = 0; i < steps; i++) {
+            const t = i / steps, r = 1.5 * (1 - .6 * t) + .4; a += curl * 2; x += Math.cos(a) * 2.2; y += Math.sin(a) * 2.2;
+            I.push(x, y, zb + Math.sin(t * 9 + seed) * .4, .5, r * 1.2, r, a, 52, [(.09 + .12 * t) * g, (.18 + .14 * t) * g, (.06 + .05 * t) * g], 0, seed);
+          }
+        }
+      }
+    }
+    // 水面に浮かぶもの(毎フレーム、ゆっくり流して描く): 落ち葉と浮き草の群れ
+    const floats = [];
+    for (let k = 0; k < 3; k++) { const [x, y] = rp(), f = shoreF(x, y); if (f < -30 && R() < .5) floats.push({ x, y, k: 0, a: R() * 6.3, L: 22 + R() * 26, c: [[.62, .46, .22], [.50, .32, .16], [.70, .58, .30]][R() * 3 | 0], s: R() * 100, j: 0 }); }
+    if (R() < .45) {
+      const [cx, cy] = rp(), f = shoreF(cx, cy);
+      if (f < -14 && f > -170) { const n = 18 + (R() * 26 | 0), s = R() * 100; for (let i = 0; i < n; i++) { const a = R() * 6.3, d = Math.sqrt(R()) * 34; floats.push({ x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, k: 1, a: R() * 6.3, L: 1.8 + R() * 1.7, c: [.28 + R() * .1, .48 + R() * .1, .11], s, j: R() * 6.3 }); } }
     }
     // 巣: 盛り土の輪に沿って寝かせた枯れ草と、卵
     for (const n of nests) {
@@ -96,7 +124,7 @@ const CRW = (() => {
       const ne = n.home ? 4 : 3;
       for (let e = 0; e < ne; e++) { const a = e * (6.28 / ne) + R() * .4, d = 6 + R() * 16; I.push(n.x + Math.cos(a) * d, n.y + Math.sin(a) * d, 2, .92, n.home ? 12 : 15, n.home ? 9 : 12, a, 54, n.home ? [.86, .82, .70] : [.80, .78, .66], 0, R() * 100); }
     }
-    return { I, moss, bushes, nests, tx, ty };
+    return { I, moss, bushes, nests, floats, tx, ty };
   }
 
   /* ---------- 体の形 ----------
@@ -148,7 +176,7 @@ const CRW = (() => {
   function bodyPoint(c, t) {
     const S = c.S, len = c.len, pp = c.pp, th = S.hind, hip = chainAt(c, th), P = chainAt(c, t), [rr, fl0] = prof(S.prof, t), L = c.lin;
     const rs = L ? (t < .17 ? L.head : L.r) : 1, r = rr * len * rs, fl = fl0 * (L ? L.fl : 1);
-    const und = pp.biped < .5 ? Math.sin(t * 7 - c.walk * 1.2) * len * .014 * (1 - pp.biped) : 0;
+    const und = pp.biped < .5 ? Math.sin(t * 7 - c.walk * 1.2) * len * .014 * (1 - pp.biped) * (1 + 2.2 * (c.swim || 0) * t) : 0;   // 泳ぐときは、しっぽを大きく振る
     let x, y, z;
     const lift = pp.lift * len;
     if (t < th) {
@@ -211,7 +239,7 @@ const CRW = (() => {
     let col = (L ? L.col : S.col).slice(), limbCol = (L ? L.limb : S.limbCol).slice();
     if (c.hide > 0) { const k = Math.min(1, c.hide); col = col.map((v, i) => v + ([.66, .58, .44][i] - v) * k * .8); limbCol = limbCol.map((v, i) => v + ([.62, .55, .42][i] - v) * k * .8); }
     if (c.hurt > 0) col[0] += c.hurt * .25;
-    const bodyMat = S.body + (L ? L.v * .05 : 0);
+    const wetK = L ? Math.min(1, c.wet || 0) : 0, bodyMat = S.body + (L ? L.v * .05 : 0) + wetK * .0125, limbMat = S.limb + wetK * .24;   // 材質の端数でぬれ具合を渡す
     let s = 0, prev = null;
     const nb = Math.ceil(len / 1.6);
     for (let i = 0; i <= nb; i++) {
@@ -295,15 +323,15 @@ const CRW = (() => {
         hint = tall ? [fw[0] + lat[0] * .55, fw[1] + lat[1] * .55, .25] : [lat[0], lat[1], .9];
       }
       const [K, F2] = ik(A, F, L1, L2, hint);
-      capsule(I, A, K, r1, r2, .9, S.limb, limbCol, c.seed, 0, 1);
-      capsule(I, K, F2, r2, r3, .9, S.limb, limbCol, c.seed, 1, 2);
+      capsule(I, A, K, r1, r2, .9, limbMat, limbCol, c.seed, 0, 1);
+      capsule(I, K, F2, r2, r3, .9, limbMat, limbCol, c.seed, 1, 2);
       const nt = isArm ? 3 : S.toes[Lg.fore ? 0 : 1], dir = isArm ? c.a : (pp.biped > .5 ? c.a : g.a + (Lg.fore ? .35 : -.3) * Lg.side * .7);
       const pz = Math.max(F2[2] * .5 + 1.5, 1.5), toeK = L ? L.toe : 1;
-      I.push(F2[0], F2[1], pz - r3 * .4, .5, r3 * 1.2, r3 * 1.05, dir, S.limb, limbCol, 0, c.seed, 0, 2.5, r3);
+      I.push(F2[0], F2[1], pz - r3 * .4, .5, r3 * 1.2, r3 * 1.05, dir, limbMat, limbCol, 0, c.seed, 0, 2.5, r3);
       for (let k = 0; k < nt; k++) {
         const spread = (k - (nt - 1) / 2) * (nt === 3 ? .45 : .42), d = dir + spread, Lt = len * (isArm ? .03 : (pp.biped > .5 ? .07 : (Lg.fore ? .045 : .055))) * (1 - Math.abs(k - (nt - 1) / 2) * .12) * toeK;
         const P0 = [F2[0] + Math.cos(d) * r3 * .6, F2[1] + Math.sin(d) * r3 * .6, pz], P1 = [F2[0] + Math.cos(d) * Lt, F2[1] + Math.sin(d) * Lt, Math.max(1.2, pz - 3)];
-        capsule(I, P0, P1, len * .0095, len * .0065, .8, S.limb, limbCol, c.seed, 3, 3.9);
+        capsule(I, P0, P1, len * .0095, len * .0065, .8, limbMat, limbCol, c.seed, 3, 3.9);
         const cl = len * .006 * (toeK > 1.2 ? 1.5 : 1);
         I.push(P1[0] + Math.cos(d) * 1.5 * toeK, P1[1] + Math.sin(d) * 1.5 * toeK, P1[2] - .5, .8, cl * (toeK > 1.2 ? 1.6 : 1), cl, d, 13, [.30, .26, .20], 0, c.seed);
       }
