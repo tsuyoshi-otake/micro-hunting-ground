@@ -1,10 +1,13 @@
 'use strict';
 /* ---------- クリーチャーステージ(試作): 進行と描画 ---------- */
 const CR = (() => {
-  const W = CRW;
-  let R = null, ok = null, world = null, cam = { x: 0, y: 0 }, zoom = 1, T = 0;
-  const S = { player: null, preds: [], beetles: [], grazers: [], berries: [], prints: [], hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, mute: false };
+  const W = CRW, TILE = W.TILE, M = W.MARGIN;
+  let R = null, ok = null, cam = { x: 0, y: 0 }, zoom = 1, T = 0;
+  const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
   const poseName = p => p === 'sprawl' ? tt('cr.pose.sprawl') : p === 'balance' ? tt('cr.pose.balance') : tt('cr.pose.upright');
+  const abName = d => d === 'carn' ? tt('cr.ab.roar') : d === 'herb' ? tt('cr.ab.hide') : tt('cr.ab.call');
+  const abDesc = d => d === 'carn' ? tt('cr.ab.roar.d') : d === 'herb' ? tt('cr.ab.hide.d') : tt('cr.ab.call.d');
+  const startDesc = d => d === 'carn' ? tt('cr.start.carn') : d === 'herb' ? tt('cr.start.herb') : tt('cr.start.omni');
 
   /* ---------- 描画の準備 ---------- */
   function initGL() {
@@ -16,18 +19,10 @@ const CR = (() => {
     const { gl } = g;
     R = Object.assign(g, { cvs });
     R.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    // 動かない小物: 区画ごとに並べ替えて、区画単位で描けるようにする
-    world = W.buildProps();
-    const nx = Math.ceil(W.WW / W.TILE), ny = Math.ceil(W.WH / W.TILE), P = world.P, buckets = Array.from({ length: nx * ny }, () => []);
-    for (let i = 0; i < P.n; i++) { const x = P.a[i * 16], y = P.a[i * 16 + 1]; const bx = Math.max(0, Math.min(nx - 1, Math.floor(x / W.TILE))), by = Math.max(0, Math.min(ny - 1, Math.floor(y / W.TILE))); buckets[by * nx + bx].push(i); }
-    const sorted = new Float32Array(P.n * 16); R.ranges = []; let k = 0;
-    buckets.forEach(b => { const s = k; for (const i of b) { sorted.set(P.a.subarray(i * 16, i * 16 + 16), k * 16); k++; } R.ranges.push([s, k - s]); });
-    R.nx = nx; R.ny = ny;
-    R.propBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.propBuf); gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.STATIC_DRAW);
-    R.dyn = new W.Inst(24000); R.dynBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf); gl.bufferData(gl.ARRAY_BUFFER, R.dyn.a.byteLength, gl.DYNAMIC_DRAW);
+    R.dyn = new W.Inst(24000); R.dynBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf); gl.bufferData(gl.ARRAY_BUFFER, R.dyn.a.byteLength, gl.DYNAMIC_DRAW); R.dynCap = R.dyn.a.byteLength;
     R.printBuf = gl.createBuffer(); R.printArr = new Float32Array(200 * 8);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.printBuf); gl.bufferData(gl.ARRAY_BUFFER, R.printArr.byteLength, gl.DYNAMIC_DRAW);
-    R.vaoImp = mkImpVAO(R.propBuf); R.vaoDyn = mkImpVAO(R.dynBuf);
+    R.vaoImp = mkImpVAO(R.dynBuf); R.vaoDyn = mkImpVAO(R.dynBuf);
     R.vaoPrint = gl.createVertexArray(); gl.bindVertexArray(R.vaoPrint);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.printBuf);
@@ -35,16 +30,15 @@ const CR = (() => {
     R.vaoQuad = gl.createVertexArray(); gl.bindVertexArray(R.vaoQuad);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
-    // 区画: 1 単位あたりの画素数は画面の細かさに合わせる(上限 1.5)
+    // 区画: 1 単位あたりの画素数は画面の細かさに合わせる。区画の外へ少し(M)はみ出して焼いておき、水のゆがみが境目で切れないようにする
     R.dens = Math.min(matchMedia('(pointer:coarse)').matches ? 1.2 : 1.5, Math.max(1, (window.devicePixelRatio || 1) * 1.1));
-    R.TEX = Math.round(W.TILE * R.dens);
+    R.TEX = Math.round((TILE + 2 * M) * R.dens);
     R.tileDepth = R.depthRb(R.TEX, R.TEX);
-    R.SHM = 96;                                   // 区画の影の地図は、上と左へ広めに取る
-    R.shTexSize = Math.round((W.TILE + R.SHM + 32) * R.dens);
+    R.SHM = 96;
+    R.shSize = TILE + 2 * M + R.SHM + 32; R.shTexSize = Math.round(R.shSize * R.dens);
     R.shTex = R.tex(R.shTexSize, R.shTexSize, gl.NEAREST); R.shFbo = R.fbo([R.shTex]);
-    R.tiles = new Map();
-    R.mossU = new Float32Array(24 * 3); world.moss.slice(0, 24).forEach((m, i) => R.mossU.set(m, i * 3));
-    R.nestU = new Float32Array(4 * 3); world.nests.forEach((n, i) => R.nestU.set([n.x, n.y, n.r], i * 3));
+    R.tiles = new Map(); R.gen = new Map();
+    R.mossU = new Float32Array(24 * 3); R.nestU = new Float32Array(4 * 3);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     ok = true; return ok;
   }
@@ -55,15 +49,32 @@ const CR = (() => {
     for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
     gl.bindVertexArray(null); return v;
   }
-  // 区画単位で小物を描く(一部だけを指して描く)
-  function drawPropRange(start, count) {
-    if (!count) return; const gl = R.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, R.propBuf);
-    for (let i = 0; i < 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, start * 64 + i * 16);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+  /* 区画の小物を作る(一度作れば同じものを使う)。実のなる株と巣は、ここで世界に登録する */
+  function gen(tx, ty) {
+    const k = tx + ',' + ty; let g = R.gen.get(k);
+    if (!g) {
+      g = W.genTile(tx, ty); R.gen.set(k, g);
+      for (const b of g.bushes) if (!S.berries.has(b.id)) {
+        const cols = [[.62, .10, .08], [.75, .30, .06], [.40, .08, .22]], rnd = W.rng(tx * 7919 + ty * 104729), list = [];
+        for (let j = 0; j < 6; j++) { const a = j * 1.05 + rnd(), d = 10 + rnd() * 26; list.push({ x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, a: rnd() * 6, c: cols[b.k], seed: rnd() * 90, gone: false, t: 0 }); }
+        S.berries.set(b.id, list);
+      }
+    }
+    g.used = T; return g;
+  }
+  function genBuf(g) {
+    const gl = R.gl;
+    if (!g.buf) { g.buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, g.buf); gl.bufferData(gl.ARRAY_BUFFER, g.I.a.subarray(0, g.I.n * 16), gl.STATIC_DRAW); }
+    return g.buf;
   }
   function drawPropsAround(tx, ty) {
-    for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) { if (x < 0 || y < 0 || x >= R.nx || y >= R.ny) continue; const [s, n] = R.ranges[y * R.nx + x]; drawPropRange(s, n); }
+    const gl = R.gl;
+    for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
+      const g = gen(x, y); if (!g.I.n) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, genBuf(g));
+      for (let i = 0; i < 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, i * 16);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.I.n);
+    }
   }
   function setShadowUniforms(prog, tex, ox, oy, size, unit) {
     const gl = R.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -71,36 +82,41 @@ const CR = (() => {
   }
   /* 区画を 1 枚焼く: 小物の影 → 地面 → 小物 */
   function bakeTile(tx, ty) {
-    const gl = R.gl, P = R.P, ox = tx * W.TILE, oy = ty * W.TILE, sz = W.TILE + R.SHM + 32, sox = ox - R.SHM, soy = oy - R.SHM;
+    const gl = R.gl, P = R.P, ox = tx * TILE - M, oy = ty * TILE - M, sz = R.shSize, sox = ox - R.SHM, soy = oy - R.SHM;
+    // 近くの苔と巣
+    const moss = [], nests = [];
+    for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) { const g = gen(x, y); moss.push(...g.moss); nests.push(...g.nests); }
+    R.mossU.fill(0); moss.slice(0, 24).forEach((m, i) => R.mossU.set(m, i * 3));
+    R.nestU.fill(0); nests.slice(0, 4).forEach((n, i) => R.nestU.set([n.x, n.y, n.r], i * 3));
+    gl.bindVertexArray(R.vaoImp);
     // 1. 小物の影
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.shFbo); gl.viewport(0, 0, R.shTexSize, R.shTexSize);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
     gl.useProgram(P.shd.p); gl.uniform4f(P.shd.u.uView, sox, soy, 2 / sz, 2 / sz); gl.uniform1f(P.shd.u.uPx, 1 / R.dens);
-    gl.bindVertexArray(R.vaoImp); drawPropsAround(tx, ty);
+    drawPropsAround(tx, ty);
     gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
     // 2. 地面
     let t = R.tiles.get(tx + ',' + ty);
     if (!t) { const A = R.tex(R.TEX, R.TEX), B = R.tex(R.TEX, R.TEX); t = { A, B, f: R.fbo([A, B], R.tileDepth) }; R.tiles.set(tx + ',' + ty, t); }
-    else { gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, R.tileDepth); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); gl.viewport(0, 0, R.TEX, R.TEX);
     gl.clearDepth(1); gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(P.bake.p);
-    gl.uniform2f(P.bake.u.uO, ox, oy); gl.uniform1f(P.bake.u.uS, W.TILE); gl.uniform1f(P.bake.u.uTex, R.TEX); gl.uniform2f(P.bake.u.uShore, W.SHORE[0], W.SHORE[1]);
-    gl.uniform3fv(P.bake.u.uMoss, R.mossU); gl.uniform1i(P.bake.u.uNMoss, Math.min(24, world.moss.length));
-    gl.uniform3fv(P.bake.u.uNest, R.nestU); gl.uniform1i(P.bake.u.uNNest, world.nests.length);
+    gl.uniform2f(P.bake.u.uO, ox, oy); gl.uniform1f(P.bake.u.uS, TILE + 2 * M); gl.uniform1f(P.bake.u.uTex, R.TEX);
+    gl.uniform3fv(P.bake.u.uMoss, R.mossU); gl.uniform1i(P.bake.u.uNMoss, Math.min(24, moss.length));
+    gl.uniform3fv(P.bake.u.uNest, R.nestU); gl.uniform1i(P.bake.u.uNNest, Math.min(4, nests.length));
     setShadowUniforms(P.bake, R.shTex, sox, soy, [sz, sz], 0);
     gl.bindVertexArray(R.vaoQuad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     // 3. 小物
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.useProgram(P.imp.p);
-    gl.uniform4f(P.imp.u.uView, ox, oy, 2 / W.TILE, 2 / W.TILE); gl.uniform1f(P.imp.u.uFlip, 1); gl.uniform1f(P.imp.u.uPx, 1 / R.dens);
+    gl.uniform4f(P.imp.u.uView, ox, oy, 2 / (TILE + 2 * M), 2 / (TILE + 2 * M)); gl.uniform1f(P.imp.u.uFlip, 1); gl.uniform1f(P.imp.u.uPx, 1 / R.dens);
+    gl.uniform1f(P.imp.u.uTime, 0);
     setShadowUniforms(P.imp, R.shTex, sox, soy, [sz, sz], 0);
     gl.bindVertexArray(R.vaoImp); drawPropsAround(tx, ty);
     gl.disable(gl.DEPTH_TEST);
-    t.ready = true; t.used = T;
+    t.ready = true; t.used = R.fn || 0;
   }
-  // 画面の大きさに合わせた作業用の画面
   function ensureTargets(cw, ch) {
     const gl = R.gl, dpr = Math.min(G.dprCap || 2, window.devicePixelRatio || 1);
     R.SS = R.lite ? 1 : (dpr < 1.5 ? 1.5 : 1);
@@ -116,21 +132,23 @@ const CR = (() => {
 
   /* ---------- 1 フレームを描く ---------- */
   function render() {
+    R.fn = (R.fn || 0) + 1;
     const gl = R.gl, P = R.P, cvs = R.cvs, dpr = Math.min(G.dprCap || 2, window.devicePixelRatio || 1);
     const cw = Math.round(cvs.clientWidth * dpr), ch = Math.round(cvs.clientHeight * dpr);
     if (cvs.width !== cw || cvs.height !== ch) { cvs.width = cw; cvs.height = ch; }
     ensureTargets(cw, ch);
     const zd = zoom * dpr, hw = cw / 2 / zd, hh = ch / 2 / zd, vx = cam.x - hw, vy = cam.y - hh;
+    const near = (o, m) => o.x > vx - m && o.x < vx + hw * 2 + m && o.y > vy - m && o.y < vy + hh * 2 + m;
     // 動く物を並べる
     const D = R.dyn; D.clear();
-    for (const b of S.berries) if (!b.gone) D.push(b.x, b.y, 2.4, .95, 3.4, 3.4, b.a, 55, b.c, 0, b.seed);
-    for (const g of S.grazers) W.emitGrazer(D, g);
-    for (const b of S.beetles) if (!b.gone) W.emitBeetle(D, b);
-    for (const p of S.preds) W.emitTetra(D, p);
+    for (const list of S.berries.values()) for (const b of list) if (!b.gone && near(b, 60)) D.push(b.x, b.y, 2.4, .95, 3.4, 3.4, b.a, 55, b.c, 0, b.seed);
+    for (const h of S.herds.values()) for (const g of h) if (near(g, 300)) W.emitGrazer(D, g);
+    for (const b of S.beetles) if (!b.gone && near(b, 300)) W.emitBeetle(D, b);
+    for (const p of S.preds) if (near(p, 700)) W.emitTetra(D, p);
+    for (const k of S.kin) W.emitTetra(D, k);
     if (S.player && !(S.dead > 0)) W.emitTetra(D, S.player);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf);
-    if (D.a.byteLength > R.dynCap) { gl.bufferData(gl.ARRAY_BUFFER, D.a.byteLength, gl.DYNAMIC_DRAW); }
-    R.dynCap = Math.max(R.dynCap || 0, D.a.byteLength);
+    if (D.a.byteLength > R.dynCap) { gl.bufferData(gl.ARRAY_BUFFER, D.a.byteLength, gl.DYNAMIC_DRAW); R.dynCap = D.a.byteLength; }
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.a, 0, D.n * 16);
     // 1. 生き物の影の地図(画面より右下へ広く)
     const sox = vx - 40, soy = vy - 40, ssx = hw * 2 + 360, ssy = hh * 2 + 360;
@@ -142,14 +160,21 @@ const CR = (() => {
     for (let i = 0; i < 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, i * 16);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, D.n);
     gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
-    // 2. 区画を焼く(足りない分だけ、1 フレームに 2 枚まで)
-    const tx0 = Math.max(0, Math.floor((vx - 64) / W.TILE)), tx1 = Math.min(R.nx - 1, Math.floor((vx + hw * 2 + 64) / W.TILE));
-    const ty0 = Math.max(0, Math.floor((vy - 64) / W.TILE)), ty1 = Math.min(R.ny - 1, Math.floor((vy + hh * 2 + 64) / W.TILE));
+    // 2. 区画を焼く(足りない分だけ、1 フレームに 2 枚まで。最初の画面は全部)
+    const tx0 = Math.floor((vx - 64) / TILE), tx1 = Math.floor((vx + hw * 2 + 64) / TILE);
+    const ty0 = Math.floor((vy - 64) / TILE), ty1 = Math.floor((vy + hh * 2 + 64) / TILE);
     let budget = R.first ? 99 : 2;
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { const t = R.tiles.get(tx + ',' + ty); if ((!t || !t.ready) && budget > 0) { bakeTile(tx, ty); budget--; } }
     R.first = false;
-    // 古い区画は捨てる
-    if (R.tiles.size > 24) { const old = [...R.tiles.entries()].filter(([, t]) => T - t.used > 2).sort((a, b) => a[1].used - b[1].used); for (const [k, t] of old.slice(0, R.tiles.size - 20)) { gl.deleteTexture(t.A); gl.deleteTexture(t.B); gl.deleteFramebuffer(t.f); R.tiles.delete(k); } }
+    // 遠い区画は捨てる(画面に入っている枚数より少し多くだけ残す)。小物の元データは、プレイヤーのまわり 9×9 区画だけ残す
+    const keep = (tx1 - tx0 + 1) * (ty1 - ty0 + 1) + 8;
+    if (R.tiles.size > keep + 4) { const old = [...R.tiles.entries()].filter(([, t]) => t.used < R.fn).sort((a, b) => a[1].used - b[1].used); for (const [k, t] of old.slice(0, R.tiles.size - keep)) { gl.deleteTexture(t.A); gl.deleteTexture(t.B); gl.deleteFramebuffer(t.f); R.tiles.delete(k); } }
+    if (R.gen.size > 110) {
+      const ptx = Math.floor(cam.x / TILE), pty = Math.floor(cam.y / TILE);
+      for (const [k, g] of R.gen) if (Math.max(Math.abs(g.tx - ptx), Math.abs(g.ty - pty)) > 4) { if (g.buf) gl.deleteBuffer(g.buf); R.gen.delete(k); }
+      // 実の状態は、食べられて再生中のものだけ覚えておけば十分
+      if (S.berries.size > 240) for (const [id, list] of S.berries) if (!R.gen.has(id) && !list.some(b => b.gone)) S.berries.delete(id);
+    }
     // 3. 地面と水
     gl.bindFramebuffer(gl.FRAMEBUFFER, R.sceneFbo); gl.viewport(0, 0, R.sw, R.sh);
     gl.clearColor(.2, .18, .15, 1); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -159,15 +184,15 @@ const CR = (() => {
     gl.uniform1i(P.tile.u.uA, 0); gl.uniform1i(P.tile.u.uB, 1);
     gl.bindVertexArray(R.vaoQuad);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
-      const t = R.tiles.get(tx + ',' + ty); if (!t || !t.ready) continue; t.used = T;
+      const t = R.tiles.get(tx + ',' + ty); if (!t || !t.ready) continue; t.used = R.fn;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.A); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t.B);
-      gl.uniform4f(P.tile.u.uTile, tx * W.TILE, ty * W.TILE, W.TILE, 0);
+      gl.uniform4f(P.tile.u.uTile, tx * TILE - M, ty * TILE - M, TILE + 2 * M, M);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     // 4. 足あと
     if (S.prints.length) {
       const A = R.printArr; let n = 0;
-      for (const p of S.prints) { if (p.x < vx - 40 || p.x > vx + hw * 2 + 40 || p.y < vy - 40 || p.y > vy + hh * 2 + 40) continue; A.set([p.x, p.y, p.a, p.s, p.toes, p.wet, p.fade, 0], n * 8); n++; if (n >= 200) break; }
+      for (const p of S.prints) { if (!near(p, 40)) continue; A.set([p.x, p.y, p.a, p.s, p.toes, p.wet, p.fade, 0], n * 8); n++; if (n >= 200) break; }
       if (n) {
         gl.bindBuffer(gl.ARRAY_BUFFER, R.printBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, A, 0, n * 8);
         gl.enable(gl.BLEND); gl.blendFunc(gl.DST_COLOR, gl.SRC_COLOR);
@@ -179,7 +204,7 @@ const CR = (() => {
     // 5. 生き物
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
     gl.useProgram(P.imp.p);
-    gl.uniform4f(P.imp.u.uView, vx, vy, 1 / hw, 1 / hh); gl.uniform1f(P.imp.u.uFlip, -1); gl.uniform1f(P.imp.u.uPx, 1 / (zd * R.SS));
+    gl.uniform4f(P.imp.u.uView, vx, vy, 1 / hw, 1 / hh); gl.uniform1f(P.imp.u.uFlip, -1); gl.uniform1f(P.imp.u.uPx, 1 / (zd * R.SS)); gl.uniform1f(P.imp.u.uTime, T);
     setShadowUniforms(P.imp, R.dshTex, sox, soy, [ssx, ssy], 2);
     gl.bindVertexArray(R.vaoDyn); gl.bindBuffer(gl.ARRAY_BUFFER, R.dynBuf);
     for (let i = 0; i < 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 64, i * 16);
@@ -193,28 +218,33 @@ const CR = (() => {
     gl.bindVertexArray(null);
   }
 
-  /* ---------- 世界の生き物 ---------- */
-  function spawnWorld() {
-    const rnd = W.rng(777), home = world.nests[0], gn = world.nests[1];
-    S.player = W.mkTetra('amph', home.x + 70, home.y + 10, -.5, 'sprawl');
-    S.preds = [W.mkTetra('pred', 2900, 1950, Math.PI, 'balance')];
-    S.preds.forEach(p => { p.home = { x: p.x, y: p.y }; p.state = 'roam'; p.wa = p.a; p.rest = 0; p.chaseT = 0; p.cd = 0; });
-    S.grazers = [];
-    for (let i = 0; i < 4; i++) { const a = i * 1.6; S.grazers.push({ x: gn.x + Math.cos(a) * 130, y: gn.y + Math.sin(a) * 110, a: a + 2, v: 0, sc: .74 + rnd() * .1, t: rnd() * 9, walk: 0, seed: rnd() * 50, wa: a, home: gn }); }
-    S.beetles = []; for (let i = 0; i < 12; i++) S.beetles.push(newBeetle(rnd));
-    S.berries = [];
-    const cols = [[.62, .10, .08], [.75, .30, .06], [.40, .08, .22]];
-    world.bushes.forEach((b, i) => { for (let k = 0; k < 6; k++) { const a = k * 1.05 + rnd(), d = 10 + rnd() * 26; S.berries.push({ x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, a: rnd() * 6, c: cols[i % 3], seed: rnd() * 90, gone: false, t: 0 }); } });
-    S.prints = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0;
-    W.followChain(S.player); S.preds.forEach(W.followChain);
+  /* ---------- 生き物を、プレイヤーのまわりに出したり消したりする ---------- */
+  const landAt = (x, y, fmin) => W.shoreF(x, y) > fmin;
+  function spotAround(p, r0, r1, fmin, tries = 30) {
+    for (let k = 0; k < tries; k++) { const a = Math.random() * Math.PI * 2, d = r0 + Math.random() * (r1 - r0), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d; if (landAt(x, y, fmin)) return { x, y }; }
+    return null;
   }
-  function newBeetle(rnd, avoid) {
-    for (let k = 0; k < 60; k++) {
-      const x = 200 + rnd() * (W.WW - 400), y = 150 + rnd() * (W.WH - 300);
-      if (W.shoreF(x, y) < 80) continue; if (avoid && Math.hypot(x - avoid.x, y - avoid.y) < 600) continue;
-      return { x, y, a: rnd() * 6.3, v: 0, sc: .9 + rnd() * .3, t: rnd() * 9, walk: 0, wa: rnd() * 6.3, gone: false };
+  function newBeetle(at) { return { x: at.x, y: at.y, a: Math.random() * 6.3, v: 0, sc: .9 + Math.random() * .3, t: Math.random() * 9, walk: 0, wa: Math.random() * 6.3, gone: false, freeze: 0 }; }
+  function newPred(at) { const q = W.mkTetra('pred', at.x, at.y, Math.random() * 6.3, 'balance'); q.home = { x: at.x, y: at.y }; q.state = 'roam'; q.wa = q.a; q.rest = 0; q.chaseT = 0; q.cd = 0; q.stun = 0; q.sick = 0; q.flee = 0; W.followChain(q); return q; }
+  function populate() {
+    const p = S.player, pc = p.center || p;
+    // 近くの区画を作っておく(実のなる株や巣を知るため)
+    const ptx = Math.floor(pc.x / TILE), pty = Math.floor(pc.y / TILE);
+    for (let y = pty - 3; y <= pty + 3; y++) for (let x = ptx - 3; x <= ptx + 3; x++) gen(x, y);
+    // 甲虫
+    S.beetles = S.beetles.filter(b => Math.hypot(b.x - pc.x, b.y - pc.y) < 1900 || b.gone);
+    let nb = S.beetles.filter(b => Math.hypot(b.x - pc.x, b.y - pc.y) < 1300).length;
+    while (nb < 12) { const at = spotAround(pc, 650, 1300, 80); if (!at) break; S.beetles.push(newBeetle(at)); nb++; }
+    // 大きな肉食: 巣から遠いところに、まわりに 2 頭まで
+    S.preds = S.preds.filter(q => q.state === 'chase' || Math.hypot(q.x - pc.x, q.y - pc.y) < 2900);
+    const np = S.preds.filter(q => Math.hypot(q.x - pc.x, q.y - pc.y) < 2200).length;
+    if (np < 2) { const at = spotAround(pc, 1300, 2000, 140); if (at && Math.hypot(at.x - W.HOME.x, at.y - W.HOME.y) > 900) S.preds.push(newPred(at)); }
+    // 甲羅のある草食の群れ: 近くの巣ごとに
+    for (const g of R.gen.values()) for (const n of g.nests) if (!n.home) {
+      const d = Math.hypot(n.x - pc.x, n.y - pc.y);
+      if (d < 2000 && !S.herds.has(n.id)) { const herd = []; for (let i = 0; i < 4; i++) { const a = i * 1.6 + Math.random(); herd.push({ x: n.x + Math.cos(a) * 130, y: n.y + Math.sin(a) * 110, a: a + 2, v: 0, sc: .74 + Math.random() * .1, t: Math.random() * 9, walk: 0, seed: Math.random() * 50, wa: a, home: n }); } S.herds.set(n.id, herd); }
+      else if (d > 2800 && S.herds.has(n.id)) S.herds.delete(n.id);
     }
-    return { x: 2000, y: 600, a: 0, v: 0, sc: 1, t: 0, walk: 0, wa: 0, gone: false };
   }
 
   /* ---------- 進行 ---------- */
@@ -222,14 +252,17 @@ const CR = (() => {
   const SPEED = { sprawl: 135, balance: 178, upright: 108 };
   function onStep(c, L) {
     const f = W.shoreF(L.foot[0], L.foot[1]); if (f < -2) return;
-    if (world.moss.some(m => Math.hypot(L.foot[0] - m[0], L.foot[1] - m[1]) < m[2] * .75)) return;
+    const g = R.gen.get(Math.floor(L.foot[0] / TILE) + ',' + Math.floor(L.foot[1] / TILE));
+    if (g && g.moss.some(m => Math.hypot(L.foot[0] - m[0], L.foot[1] - m[1]) < m[2] * .75)) return;
     S.prints.push({ x: L.foot[0], y: L.foot[1], a: c.a + (c.pp.biped > .5 ? 0 : L.side * .25 * (L.fore ? 1 : -1)), s: c.len / 260 * (c.pp.biped > .5 ? 1.05 : .95), toes: c.pp.biped > .5 ? 3 : (L.fore ? 4 : 5), wet: Math.max(0, Math.min(1, 1 - f / 80)), fade: 1, t: T });
     if (S.prints.length > 260) S.prints.shift();
   }
   function update(dt) {
     T += dt;
-    const p = S.player, K = G.keys;
-    S.inv -= dt;
+    const p = S.player, K = G.keys, tr = S.tr;
+    S.inv -= dt; S.abCd -= dt; S.dashCd -= dt; S.dashT -= dt; S.hideT -= dt;
+    p.hide = Math.max(0, Math.min(1, (p.hide || 0) + (S.hideT > 0 ? dt * 2 : -dt * 2)));
+    S.popT -= dt; if (S.popT <= 0) { S.popT = .5; populate(); }
     // 体の向きと速さ
     if (S.dead > 0) { S.dead -= dt; if (S.dead <= 0) respawn(); }
     else {
@@ -237,40 +270,43 @@ const CR = (() => {
       const kx = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0), ky = (K.KeyS || K.ArrowDown ? 1 : 0) - (K.KeyW || K.ArrowUp ? 1 : 0);
       if (kx || ky) { want = Math.atan2(ky, kx); thr = 1; }
       else if (G.ptr.active) {
-        const dpr = 1, wx = cam.x + (G.ptr.sx - R.cvs.clientWidth / 2) / zoom * dpr, wy = cam.y + (G.ptr.sy - R.cvs.clientHeight / 2) / zoom * dpr;
+        const wx = cam.x + (G.ptr.sx - R.cvs.clientWidth / 2) / zoom, wy = cam.y + (G.ptr.sy - R.cvs.clientHeight / 2) / zoom;
         const d = Math.hypot(wx - p.x, wy - p.y); want = Math.atan2(wy - p.y, wx - p.x); thr = Math.max(0, Math.min(1, (d - 12) / 70));
       }
-      const depth = W.depthAt(p.x, p.y), water = depth > 3 ? .6 : 1;
-      const vmax = SPEED[p.pose] * water, turn = p.pp.biped > .5 ? 4.6 : 3.4, diff = angd(p.a, want);
+      const depth = W.depthAt(p.x, p.y), water = depth > 3 ? Math.min(1.05, .6 + .15 * (tr.flag || 0)) : 1;
+      let vmax = SPEED[p.pose] * water * S.speedK;
+      if (S.dashT > 0) { vmax *= 2.3; thr = 1; }
+      const turn = (p.pp.biped > .5 ? 4.6 : 3.4) * (tr.cilia ? 1.35 : 1), diff = angd(p.a, want);
       if (thr > 0) p.a += Math.max(-turn * dt, Math.min(turn * dt, diff));
       const tv = vmax * thr * (.3 + .7 * Math.max(0, Math.cos(diff)));
       p.v += (tv - p.v) * (1 - Math.exp(-dt * 6));
-      p.x = Math.max(60, Math.min(W.WW - 60, p.x + Math.cos(p.a) * p.v * dt)); p.y = Math.max(60, Math.min(W.WH - 60, p.y + Math.sin(p.a) * p.v * dt));
+      p.x += Math.cos(p.a) * p.v * dt; p.y += Math.sin(p.a) * p.v * dt;
       if (p.kx) { p.x += p.kx * dt; p.y += p.ky * dt; p.kx *= Math.exp(-dt * 5); p.ky *= Math.exp(-dt * 5); }
     }
     tickTetra(p, dt);
     p.hurt = Math.max(0, (p.hurt || 0) - dt * 2);
-    // 食べる
+    // 食べる(食性で食べられる物が決まる)
+    const diet = tr.diet;
     if (!(S.dead > 0) && p.mouth) {
-      for (const b of S.berries) if (!b.gone && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 11) { b.gone = true; b.t = 30; eat(1, 5, b); }
-      for (const b of S.beetles) if (!b.gone && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 22 * b.sc) { b.gone = true; b.t = 7; eat(2, 14, b); }
+      if (diet !== 'carn') for (const list of S.berries.values()) for (const b of list) if (!b.gone && Math.abs(b.x - p.mouth.x) < 14 && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 11) { b.gone = true; b.t = 30; eat(1, 5); }
+      if (diet !== 'herb') for (const b of S.beetles) if (!b.gone && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 22 * b.sc) { b.gone = true; b.t = 7; eat(2, 14); }
     }
-    for (const b of S.berries) if (b.gone) { b.t -= dt; if (b.t <= 0) b.gone = false; }
+    for (const list of S.berries.values()) for (const b of list) if (b.gone) { b.t -= dt; if (b.t <= 0) b.gone = false; }
     // 甲虫: うろつき、近づかれると逃げる
     for (const b of S.beetles) {
-      if (b.gone) { b.t -= dt; if (b.t <= 0) Object.assign(b, newBeetle(Math.random, p)); continue; }
-      b.t += dt;
+      if (b.gone) { b.t -= dt; if (b.t <= 0) { const at = spotAround(p, 700, 1200, 80); if (at) Object.assign(b, newBeetle(at)); else b.t = 1; } continue; }
+      b.t += dt; b.freeze -= dt;
+      if (b.freeze > 0) { b.v = 0; continue; }
       const d = Math.hypot(b.x - p.x, b.y - p.y);
       let v = 28, want = (b.wa += (Math.random() - .5) * dt * 3);
       if (d < 150 && !(S.dead > 0)) { want = Math.atan2(b.y - p.y, b.x - p.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; }
-      if (W.shoreF(b.x, b.y) < 40) want = 0;
+      if (W.shoreF(b.x, b.y) < 40) want = Math.atan2(b.y - p.y, b.x - p.x) + Math.PI;
       b.a += Math.max(-6 * dt, Math.min(6 * dt, angd(b.a, want)));
       b.v += (v - b.v) * (1 - Math.exp(-dt * 8));
-      b.x = Math.max(40, Math.min(W.WW - 40, b.x + Math.cos(b.a) * b.v * dt)); b.y = Math.max(40, Math.min(W.WH - 40, b.y + Math.sin(b.a) * b.v * dt));
-      b.walk += b.v * dt / 30;
+      b.x += Math.cos(b.a) * b.v * dt; b.y += Math.sin(b.a) * b.v * dt; b.walk += b.v * dt / 30;
     }
     // 甲羅のある草食: 巣のまわりで草を食む
-    for (const g of S.grazers) {
+    for (const herd of S.herds.values()) for (const g of herd) {
       g.t += dt; const pr = S.preds.find(q => Math.hypot(q.x - g.x, q.y - g.y) < 320);
       let want = g.wa, v = 0;
       if (pr) { want = Math.atan2(g.y - pr.y, g.x - pr.x); v = 46; g.graze = false; }
@@ -278,35 +314,48 @@ const CR = (() => {
       g.a += Math.max(-1.2 * dt, Math.min(1.2 * dt, angd(g.a, want)));
       g.v += (v - g.v) * (1 - Math.exp(-dt * 3)); g.x += Math.cos(g.a) * g.v * dt; g.y += Math.sin(g.a) * g.v * dt; g.walk += g.v * dt / 30;
     }
-    // 大きな肉食: 見つけると追い、時間がたつか巣に逃げこまれるとあきらめる
+    // 仲間(雑食の特技): 少しのあいだ後ろについてくる
+    for (const k of S.kin) {
+      k.life -= dt; const tx = p.x - Math.cos(p.a + k.off) * 140, ty = p.y - Math.sin(p.a + k.off) * 140, d = Math.hypot(tx - k.x, ty - k.y);
+      const want = Math.atan2(ty - k.y, tx - k.x); k.a += Math.max(-4 * dt, Math.min(4 * dt, angd(k.a, want)));
+      k.v += ((d > 30 ? 150 : 0) - k.v) * (1 - Math.exp(-dt * 4)); k.x += Math.cos(k.a) * k.v * dt; k.y += Math.sin(k.a) * k.v * dt; tickTetra(k, dt);
+    }
+    S.kin = S.kin.filter(k => k.life > 0);
+    // 大きな肉食: 見つけると追い、時間がたつか巣に逃げこまれるとあきらめる。毒をもらうとしばらく近寄らない
     for (const q of S.preds) {
-      q.cd -= dt; q.rest -= dt;
-      const d = Math.hypot(q.x - p.x, q.y - p.y), home = world.nests[0], safe = Math.hypot(p.x - home.x, p.y - home.y) < home.r + 90;
-      const can = !(S.dead > 0) && S.inv <= 0 && !safe && q.rest <= 0;
-      if (q.state === 'chase') { q.chaseT += dt; if (!can || q.chaseT > 9 || d > 900) { q.state = 'roam'; q.rest = 3; } }
-      else if (can && d < 440) { q.state = 'chase'; q.chaseT = 0; if (!S.hints.chase) { S.hints.chase = 1; toast(tt('toast.chase'), tt('cr.chase.d')); } SFX.play('alert'); }
+      q.cd -= dt; q.rest -= dt; q.stun -= dt; q.sick -= dt; q.flee -= dt;
+      const home = W.HOME, safe = Math.hypot(p.x - home.x, p.y - home.y) < 62 + 90;
+      const targets = [p, ...S.kin].filter(o => o === p ? !(S.dead > 0) && S.inv <= 0 && !safe : true);
+      let tgt = null, td = 1e9; for (const o of targets) { const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < td) { td = d; tgt = o; } }
+      const seeR = tgt === p && S.hideT > 0 ? 110 : 440;
+      const can = tgt && q.rest <= 0 && q.sick <= 0 && q.stun <= 0;
+      if (q.state === 'chase') { q.chaseT += dt; if (!can || q.chaseT > 9 || td > 900 || (tgt === p && S.hideT > 0 && td > 160)) { q.state = 'roam'; q.rest = 3; } }
+      else if (can && td < seeR) { q.state = 'chase'; q.chaseT = 0; if (tgt === p && !S.hints.chase) { S.hints.chase = 1; toast(tt('toast.chase'), tt('cr.chase.d')); } SFX.play('alert'); }
       let want = q.wa, v = 40;
-      if (q.state === 'chase') { want = Math.atan2(p.y - q.y, p.x - q.x); v = 150; }
-      else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0) v = 20; }
-      if (W.shoreF(q.x, q.y) < 30) want = 0;
+      if (q.stun > 0) v = 0;
+      else if (q.flee > 0 || (q.sick > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 480)) { want = Math.atan2(q.y - p.y, q.x - p.x); v = q.flee > 0 ? 120 : 70; }
+      else if (q.state === 'chase' && tgt) { want = Math.atan2(tgt.y - q.y, tgt.x - q.x); v = 150; }
+      else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0 || q.sick > 0) v = 20; }
+      if (W.shoreF(q.x + Math.cos(q.a) * 120, q.y + Math.sin(q.a) * 120) < 30) want = q.a + Math.PI * .7;
       q.a += Math.max(-2.4 * dt, Math.min(2.4 * dt, angd(q.a, want)));
       q.v += (v - q.v) * (1 - Math.exp(-dt * 3));
-      q.x = Math.max(80, Math.min(W.WW - 80, q.x + Math.cos(q.a) * q.v * dt)); q.y = Math.max(80, Math.min(W.WH - 80, q.y + Math.sin(q.a) * q.v * dt));
+      q.x += Math.cos(q.a) * q.v * dt; q.y += Math.sin(q.a) * q.v * dt;
+      if (q.kx) { q.x += q.kx * dt; q.y += q.ky * dt; q.kx *= Math.exp(-dt * 4); q.ky *= Math.exp(-dt * 4); }
       tickTetra(q, dt);
-      if (q.state === 'chase' && q.mouth && q.cd <= 0 && can && p.nodes.some((n, i) => i % 2 === 0 && Math.hypot(n.x - q.mouth.x, n.y - q.mouth.y) < 26)) {
-        q.cd = 1.6; q.rest = 1.4; q.state = 'roam'; hurt(2, q);
+      if (q.state === 'chase' && q.mouth && q.cd <= 0 && tgt) {
+        if (tgt !== p && Math.hypot(tgt.x - q.mouth.x, tgt.y - q.mouth.y) < 40) { tgt.life = 0; q.cd = 1.6; q.rest = 2.5; q.state = 'roam'; SFX.play('bite'); }
+        else if (tgt === p && p.nodes.some((n, i) => i % 2 === 0 && Math.hypot(n.x - q.mouth.x, n.y - q.mouth.y) < 26)) { q.cd = 1.6; q.state = 'roam'; predBite(q); }
       }
     }
     // 足あとは時間とともに薄れる
     for (const pr of S.prints) pr.fade = Math.max(0, Math.min(1, 1 - (T - pr.t - 40) / 20));
     while (S.prints.length && S.prints[0].fade <= 0) S.prints.shift();
-    // カメラ
+    // カメラ(目が多いほど広く見える)
     const ctr = p.center || p, k = 1 - Math.exp(-dt * 4);
-    const zc = Math.max(.45, Math.min(1.4, Math.min(R.cvs.clientWidth, R.cvs.clientHeight) / 700));
+    const zc = Math.max(.45, Math.min(1.4, Math.min(R.cvs.clientWidth, R.cvs.clientHeight) / 700)) * (1 + .06 * (2 - (tr.eye || 0)));
     zoom += (zc - zoom) * k;
-    const hw = R.cvs.clientWidth / 2 / zoom, hh = R.cvs.clientHeight / 2 / zoom;
-    cam.x += (Math.max(hw, Math.min(W.WW - hw, ctr.x + Math.cos(p.a) * 60)) - cam.x) * k;
-    cam.y += (Math.max(hh, Math.min(W.WH - hh, ctr.y + Math.sin(p.a) * 60)) - cam.y) * k;
+    cam.x += (ctr.x + Math.cos(p.a) * 60 - cam.x) * k;
+    cam.y += (ctr.y + Math.sin(p.a) * 60 - cam.y) * k;
     hud();
   }
   function tickTetra(c, dt) {
@@ -315,8 +364,18 @@ const CR = (() => {
     for (const key in tp) c.pp[key] += (tp[key] - c.pp[key]) * k;
     W.followChain(c); W.updateLegs(c, dt, onStep);
   }
-  function eat(hp, dna, at) {
-    S.hp = Math.min(6, S.hp + hp); S.dna += dna; SFX.play('eat');
+  function eat(hp, dna) { S.hp = Math.min(6, S.hp + hp); S.dna += dna; SFX.play('eat'); }
+  // 肉食に噛まれたとき、受け継いだ形質が守る。初めて効いた形質は、まとめて一度だけ知らせる
+  function predBite(q) {
+    const tr = S.tr, p = S.player; if (S.inv > 0 || S.dead > 0) return;
+    let dmg = 2; const msg = [];
+    const away = Math.atan2(q.y - p.y, q.x - p.x);
+    q.rest = 1.4;
+    if (tr.spike) { dmg -= tr.spike >= 2 ? 1 : 0; q.rest = 1.4 + tr.spike * 1.2; q.kx = Math.cos(away) * 220; q.ky = Math.sin(away) * 220; if (!S.hints.spike) { S.hints.spike = 1; msg.push(tt('cr.fx.spike')); } }
+    if (tr.poison) { q.sick = 14 * tr.poison; SFX.play('poison'); if (!S.hints.poison) { S.hints.poison = 1; msg.push(tt('cr.fx.poison')); } }
+    if (tr.electric) { q.stun = .8 + .6 * tr.electric; dmg -= tr.electric >= 2 ? 1 : 0; SFX.play('shock'); ring(q.mouth.x, q.mouth.y, 90, 'rgba(150,225,255,.95)'); if (!S.hints.electric) { S.hints.electric = 1; msg.push(tt('cr.fx.electric')); } }
+    hurt(Math.max(1, dmg), q);
+    if (msg.length && !(S.dead > 0)) toast('', msg.join(' / '));
   }
   function hurt(n, from) {
     const p = S.player; if (S.inv > 0 || S.dead > 0) return;
@@ -324,37 +383,88 @@ const CR = (() => {
     const a = Math.atan2(p.y - from.y, p.x - from.x); p.kx = Math.cos(a) * 260; p.ky = Math.sin(a) * 260;
     if (S.hp <= 0) { S.dead = 2.2; S.deaths++; SFX.play('die'); toast(tt('toast.eaten'), tt('cr.dead.d')); }
   }
-  function respawn() {
-    const p = S.player, home = world.nests[0];
-    p.x = home.x + 70; p.y = home.y + 10; p.a = -.5; p.v = 0; p.kx = p.ky = 0;
-    p.nodes.forEach((n, i) => { n.x = p.x - Math.cos(p.a) * i * 10; n.y = p.y - Math.sin(p.a) * i * 10; });
+  function placePlayer(x, y, a) {
+    const p = S.player;
+    p.x = x; p.y = y; p.a = a; p.v = 0; p.kx = p.ky = 0;
+    const gap = p.len / (p.nodes.length - 1);
+    p.nodes.forEach((n, i) => { n.x = x - Math.cos(a) * i * gap; n.y = y - Math.sin(a) * i * gap; });
     p.legs.forEach(L => { L.foot = null; L.stepping = false; });
-    S.hp = 6; S.inv = 3; W.followChain(p);
+    W.followChain(p);
+  }
+  function respawn() {
+    placePlayer(W.HOME.x + 70, W.HOME.y + 10, -.5);
+    S.hp = 6; S.inv = 3;
+    cam.x = S.player.x; cam.y = S.player.y;
+  }
+
+  /* ---------- 特技と跳躍 ---------- */
+  function ring(x, y, r, col) {
+    const d = document.createElement('div'), sx = (x - cam.x) * zoom + R.cvs.clientWidth / 2, sy = (y - cam.y) * zoom + R.cvs.clientHeight / 2, size = r * 2 * zoom;
+    d.className = 'crring'; d.style.cssText = `left:${sx}px;top:${sy}px;width:${size}px;height:${size}px;border-color:${col}`;
+    $('crfx').appendChild(d); setTimeout(() => d.remove(), 900);
+  }
+  function ability() {
+    if (G.mode !== 'creature' || S.abCd > 0 || S.dead > 0) return;
+    const p = S.player, c = p.center || p, d = S.tr.diet;
+    if (d === 'carn') {
+      for (const q of S.preds) if (Math.hypot(q.x - p.x, q.y - p.y) < 560) { q.state = 'roam'; q.rest = 4; q.flee = 1.3; }
+      for (const b of S.beetles) if (!b.gone && Math.hypot(b.x - p.x, b.y - p.y) < 340) b.freeze = 1.8;
+      SFX.play('bite'); SFX.play('alert'); ring(c.x, c.y, 560, 'rgba(236,238,234,.9)'); ring(c.x, c.y, 340, 'rgba(236,238,234,.6)'); S.abCd = 12;
+    } else if (d === 'herb') {
+      S.hideT = 7; SFX.play('call'); ring(c.x, c.y, 200, 'rgba(210,190,150,.9)'); S.abCd = 14;
+    } else {
+      for (const off of [.5, -.5]) { const k = W.mkTetra('amph', p.x - Math.cos(p.a + off) * 220, p.y - Math.sin(p.a + off) * 220, p.a, 'sprawl', S.tr, .62); k.off = off; k.life = 10; W.followChain(k); S.kin.push(k); }
+      SFX.play('call'); ring(c.x, c.y, 260, 'rgba(236,238,234,.9)'); S.abCd = 16;
+    }
+    if (!S.hints.ab) { S.hints.ab = 1; toast(abName(d), abDesc(d)); }
+  }
+  function dash() {
+    if (G.mode !== 'creature' || !S.tr.jet || S.dashCd > 0 || S.dead > 0) return;
+    S.dashT = .45; S.dashCd = 2.2; SFX.play('dash');
   }
 
   /* ---------- 表示 ---------- */
   const last = {};
+  function traitList(tr) {
+    const L = [];
+    if (tr.mouth === 'stylet') L.push(tt('cr.t.fangs')); else if (tr.mouth === 'filter') L.push(tt('cr.t.bristles')); else if (tr.mouth === 'pump') L.push(tt('cr.t.sucker'));
+    if (tr.spike) L.push(tt('cr.t.spines')); if (tr.poison) L.push(tt('cr.t.poison')); if (tr.electric) L.push(tt('cr.t.electric'));
+    if (tr.flag) L.push(tt('cr.t.fin')); if (tr.cilia) L.push(tt('cr.t.agile')); if (tr.jet) L.push(tt('cr.t.jump')); if ((tr.eye || 0) >= 3) L.push(tt('cr.t.eyes'));
+    return L;
+  }
   function hud() {
     const set = (id, v) => { if (last[id] !== v) { last[id] = v; $(id).textContent = v; } };
     set('crdna', String(S.dna));
     const hp = Math.max(0, Math.ceil(S.hp));
     if (last.hp !== hp) { last.hp = hp; $('crhp').innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="${i < hp ? '' : 'off'}"></i>`).join(''); }
-    set('crname', tt('cr.lineage', { name: spName(S.from || 'tardi') }));
+    set('crname', tt('cr.lineage', { name: spName(S.tr.species) }));
+    set('crcap', tt('cr.proto') + ' · ' + dietName(S.tr.diet));
+    const tl = traitList(S.tr);
+    set('crtraits', tl.length ? tt('cr.traits', { list: tl.join(tt('tip.sep')) }) : tt('cr.traits.none'));
     set('bPose', tt('cr.pose') + ': ' + poseName(S.player.pose));
+    set('bAbT', tt('cr.ab', { name: abName(S.tr.diet) }) + (S.abCd > 0 ? ' ' + Math.ceil(S.abCd) : ''));
+    const dis = S.abCd > 0; if (last.abDis !== dis) { last.abDis = dis; $('bAb').disabled = dis; }
+    const jet = !!S.tr.jet; if (last.jet !== jet) { last.jet = jet; $('bJump').hidden = !jet; }
   }
 
   /* ---------- 入口と出口 ---------- */
-  function start(from) {
+  /* info: { species, diet, build } 細胞ステージの終わりの状態(タイトルから入ったときは選んだ生き物の最初の状態) */
+  function start(info) {
     if (!initGL()) { toast('', tt('cr.nogl')); return false; }
-    S.from = from || G.species || 'tardi';
-    if (!S.player) spawnWorld(); else respawn();
+    const b = info.build || {};
+    const tr = S.tr = { species: info.species || 'tardi', diet: info.diet || 'omni', mouth: b.mouth, spike: b.spike || 0, poison: b.poison || 0, electric: b.electric || 0, flag: b.flagella || 0, cilia: b.cilia || (PLAYABLE[info.species] && PLAYABLE[info.species].turn ? 1 : 0), jet: b.jet || 0, eye: b.eye || 0 };
+    S.speedK = 1 + .07 * (Math.max(1, speedPts(b, tr.species)) - 1);
+    S.player = W.mkTetra('amph', W.HOME.x + 70, W.HOME.y + 10, -.5, S.player ? S.player.pose : 'sprawl', tr);
+    W.followChain(S.player);
+    S.kin = []; S.prints = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
+    S.preds = []; S.beetles = []; S.herds.clear(); S.popT = 0;
     cam.x = S.player.x; cam.y = S.player.y; zoom = Math.max(.45, Math.min(1.4, Math.min(innerWidth, innerHeight) / 700));
-    G.mode = 'creature'; G.phase = 'creature';
+    G.mode = 'creature'; G.phase = 'creature'; G.ptr.active = false; G.keys = {};
     document.body.classList.add('creature'); document.body.classList.remove('playing');
     show('title', false); show('result', false); show('pause', false); show('editor', false);
     for (const k in last) delete last[k];
-    R.first = true; S.dead = 0;
-    toast(tt('cr.start'), tt('cr.start.d'));
+    R.first = true;
+    toast(tt('cr.start'), startDesc(tr.diet));
     return true;
   }
   function exit() { document.body.classList.remove('creature'); G.phase = 'cell'; }
@@ -365,5 +475,5 @@ const CR = (() => {
     if (G.mode === 'creature') update(dt);
     render();
   }
-  return { start, exit, frame, cyclePose, get S() { return S; }, get R() { return R; }, get cam() { return cam; } };
+  return { start, exit, frame, cyclePose, ability, dash, placePlayer, get S() { return S; }, get R() { return R; }, get cam() { return cam; } };
 })();

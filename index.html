@@ -46,6 +46,14 @@ body.creature #view,body.creature #marks{display:none}
 #crhud .cap{color:var(--ink);opacity:.8}
 @media (max-width:640px){#crspec,#crbrain{padding:5px 8px;top:10px}#crspec{left:10px}#crbrain{right:10px}#crspec b{font-size:15px}#crbrain .segs{grid-template-columns:repeat(5,14px)}#crbrain .num{font-size:14px}#cracts{right:10px;bottom:10px}}
 #cracts{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#cracts .btn[hidden]{display:none}
+#bAb:disabled{opacity:.55;cursor:default}
+#crtraits{max-width:270px;line-height:1.4;font-size:12px}
+@media (max-width:640px){#crtraits{max-width:190px;font-size:11px}}
+#crfx{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.crring{position:absolute;border:2px solid;border-radius:50%;transform:translate(-50%,-50%) scale(.15);opacity:.95;animation:crring .85s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes crring{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+@media (prefers-reduced-motion:reduce){.crring{animation-duration:.01s}}
 #bCreature{margin-top:2px;justify-self:start;align-self:flex-start}
 #wrap.hit #view{animation:hit .28s ease-out}
 @keyframes hit{0%{filter:contrast(1.5) saturate(.2) blur(2px)}100%{filter:none}}
@@ -85,6 +93,8 @@ body:not(.playing) .hud{opacity:0;pointer-events:none}
 #toast{left:50%;top:15%;transform:translateX(-50%);text-align:center;font-family:var(--f-display);font-weight:800;font-size:clamp(20px,3.4vw,32px);letter-spacing:.12em;opacity:0;transition:opacity .4s;white-space:nowrap}
 #toast.on{opacity:1}
 #toast small{display:block;font-family:var(--f-body);font-weight:500;font-size:13px;letter-spacing:.08em;color:var(--ink-soft);white-space:normal}
+body.creature #toast{padding:9px 18px 10px;background:rgba(236,238,234,.8);border:1px solid rgba(26,32,36,.25)}
+body.creature #toast small{color:var(--ink);max-width:min(560px,84vw);margin:3px auto 0}
 #tip{font-size:12px;line-height:1.5;padding:4px 10px 4px 9px;border-left:2px solid var(--ink);background:rgba(236,238,234,.8);text-shadow:none;opacity:0;transition:opacity .15s}
 #tip.on{opacity:1}
 #tip b{font-size:13px}
@@ -153,9 +163,10 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
   <canvas id="marks" aria-hidden="true"></canvas>
   <canvas id="crv" data-i18n-aria="cr.canvas" aria-label="上から見た浜辺。生き物を操作して食べ物を探す"></canvas>
   <div id="crhud">
-    <div class="note" id="crspec"><span class="cap" data-i18n="cr.proto">試作 · 第1世代</span><b id="crname"></b><div id="crhp"></div></div>
+    <div id="crfx"></div>
+    <div class="note" id="crspec"><span class="cap" id="crcap"></span><b id="crname"></b><div id="crhp"></div><span class="cap" id="crtraits"></span></div>
     <div class="note" id="crbrain"><span class="cap" data-i18n="cr.brain">脳の発達</span><span class="num">1 / 5</span><div class="segs"><i class="on"></i><i></i><i></i><i></i><i></i></div><span class="cap">DNA</span><span class="num" id="crdna">0</span></div>
-    <div id="cracts"><button class="btn small" id="bCrMute" type="button">音 ON</button><button class="btn small" id="bCrBack" type="button" data-i18n="cr.back">タイトルへ</button><button class="btn" id="bPose" type="button"></button></div>
+    <div id="cracts"><button class="btn small" id="bCrMute" type="button">音 ON</button><button class="btn small" id="bCrBack" type="button" data-i18n="cr.back">タイトルへ</button><button class="btn small" id="bJump" type="button" hidden data-i18n="cr.jump">跳ぶ</button><button class="btn" id="bAb" type="button"><span id="bAbT"></span></button><button class="btn" id="bPose" type="button"></button></div>
   </div>
 
   <div id="spec" class="note hud">

@@ -12,7 +12,7 @@ const vec3 SUN = normalize(vec3(-.52, -.62, .58));
 const vec2 SH = vec2(.52 / .58, .62 / .58);
 const vec3 SUNC = vec3(1., .93, .80) * 1.3;
 const vec3 SKYC = vec3(.58, .63, .70) * .5;
-float h21(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 65536); uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u); h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; return float(h) / 4294967295.; }
+float h21(vec2 p) { uvec2 q = uvec2(ivec2(floor(p)) + 1048576); uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u); h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; return float(h) / 4294967295.; }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
 float fbm(vec2 p, int o) { float s = 0., a = .5, t = 0.; for (int i = 0; i < 6; i++) { if (i >= o) break; s += vn(p) * a; t += a; p = p * 2.03 + vec2(17.1, 9.3); a *= .5; } return s / t; }
@@ -38,10 +38,10 @@ in vec2 aC; out vec2 vUV; void main() { vUV = aC * .5 + .5; gl_Position = vec4(a
   const BAKE_FS = `#version 300 es
 ${COMMON}
 ${SHADOW_FN}
-uniform vec2 uO; uniform float uS, uTex; uniform vec2 uShore;
+uniform vec2 uO; uniform float uS, uTex;
 uniform vec3 uMoss[24]; uniform int uNMoss; uniform vec3 uNest[4]; uniform int uNNest;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
-float shoreF(vec2 p) { return p.x - (uShore.x - uShore.y * p.y) + (fbm(p / 180., 3) - .5) * 70.; }
+float shoreF(vec2 p) { return (fbm(p / 1300., 3) - .43) * 1700. + (fbm(p / 180., 3) - .5) * 70.; }
 void main() {
   vec2 p = uO + gl_FragCoord.xy / uTex * uS;
   float f = shoreF(p);
@@ -127,7 +127,7 @@ void main() {
 ${COMMON}
 ${SHADOW_FN}
 in vec2 vD; in vec2 vW; flat in vec4 v0; flat in vec4 v1; flat in vec4 v2; flat in vec4 v3;
-uniform int uBake;
+uniform int uBake; uniform float uTime;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 void main() {
   float ca = cos(v1.z), sa = sin(v1.z);
@@ -150,12 +150,15 @@ void main() {
   vec3 alb = v2.rgb; float gloss = .1, sss = 0., bumpK = 0.;
   vec2 P = vec2(v2.w + u, v + v3.y);         // 体に沿った座標(模様が体に貼りつく)
   float lat = abs(P.y) / max(v3.w, 1.);
-  if (mat < 10.5) {                          // 両生類のような皮ふ
-    vec2 w1 = wor(P / 18. + v3.x);
-    float blot = smoothstep(.42, .30, w1.x);
-    alb *= 1. - blot * .55;
+  if (mat < 10.5) {                          // 両生類のような皮ふ。模様は細胞ステージの生き物の名残で変わる
+    float vv = floor((mat - 10.) * 20. + .5), bandK = 1.;
+    if (vv < .5) { vec2 w1 = wor(P / 18. + v3.x); alb *= 1. - smoothstep(.42, .30, w1.x) * .55; }                         // クマムシ: まだら
+    else if (vv < 1.5) { alb *= 1. - smoothstep(.45, .7, fbm(P / 14. + v3.x, 3)) * .32; bandK = .4; }                    // ワムシ: やわらかなむら
+    else if (vv < 2.5) { if (h21(P * .7 + 3.) > .84) alb *= .55; if (h21(P * .7 + 9.) > .9) alb *= 1.25; bandK = .5; }    // ゾウリムシ: 細かい斑点
+    else if (vv < 3.5) { alb *= 1. - smoothstep(.5, .85, sin(P.x / 24. + v3.x)) * .5 * (1. - smoothstep(.75, 1., lat)); } // ディディニウム: 横縞
+    else { alb *= 1. - smoothstep(.55, .25, wor(P / 34. + v3.x).x) * .38; bandK = .3; }                                  // アメーバ: 大きなにじみ
     float band = smoothstep(.5, .66, lat) * smoothstep(.98, .8, lat);
-    alb = mix(alb, vec3(.58, .50, .28), band * (1. - v3.z));
+    alb = mix(alb, vec3(.58, .50, .28), band * (1. - v3.z) * bandK);
     if (h21(P * 1.1 + 5.) > .93) alb += .1;
     alb *= 1. + v3.z * .08;
     float mouth = v3.z * smoothstep(.8, .9, lat) * smoothstep(1., .93, lat); alb *= 1. - mouth * .5;
@@ -169,6 +172,9 @@ void main() {
     alb = rad < .42 ? vec3(.02) : (rad > .86 ? vec3(.10, .09, .07) : v2.rgb * (.75 + .4 * vn(vD * 3.)));
     gloss = 1.4;
   } else if (mat < 13.5) { gloss = .45; sss = .15; }       // とげ・爪
+  else if (mat < 14.5) { gloss = .9; sss = .3; }           // 発電器官
+  else if (mat < 15.5) { gloss = .75; sss = .2; }          // 毒腺の斑点
+  else if (mat < 16.5) { gloss = .4; sss = .7; }           // ひれ・こぶ・唇
   else if (mat < 20.5) {                     // 甲虫
     alb *= 1. - exp(-pow(P.y / .7, 2.)) * .6 * step(v3.z, .5);
     if (h21(P * 2.) > .92) alb *= .8;
@@ -218,6 +224,7 @@ void main() {
   float spec = pow(max(dot(n, hv), 0.), 10. + gloss * 260.) * (.03 + gloss * .6) * sh;
   vec3 col = alb * (SUNC * dif * sh + SKYC * (.55 + .45 * n.z) * ao) + spec * SUNC * 1.3;
   col += sss * pow(clamp(1. - n.z, 0., 1.), 1.5) * vec3(.30, .14, .07) * .6 * sh;
+  if (mat > 13.5 && mat < 14.5) col += vec3(.30, .55, .75) * (.55 + .45 * sin(uTime * 15. + v3.x * 3.)) * .7;
   gl_FragDepth = 1. - h / 1200.;
   o0 = vec4(col * .5, 1.);
   float amb = clamp(lum(alb * SKYC * (.55 + .45 * n.z) * ao) / max(lum(col), 1e-3), 0., 1.);
@@ -258,7 +265,8 @@ void main() {
   /* --- 毎フレーム: 区画を貼り、水を動かし、生き物の影を落とす --- */
   const TILE_VS = `#version 300 es
 in vec2 aC; uniform vec4 uView; uniform vec4 uTile; out vec2 vP;
-void main() { vec2 w = uTile.xy + (aC * .5 + .5) * uTile.z; vP = w; gl_Position = vec4((w.x - uView.x) * uView.z - 1., -((w.y - uView.y) * uView.w - 1.), 0, 1); }`;
+void main() { vec2 w = uTile.xy + uTile.w + (aC * .5 + .5) * (uTile.z - 2. * uTile.w); vP = w;   // 縁(w)を除いた中だけを描き、縁は水のゆがみの読み取りに使う
+  gl_Position = vec4((w.x - uView.x) * uView.z - 1., -((w.y - uView.y) * uView.w - 1.), 0, 1); }`;
   const TILE_FS = `#version 300 es
 ${COMMON}
 ${SHADOW_FN}

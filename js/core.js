@@ -89,6 +89,9 @@ addEventListener('keydown', e => {
   if (G.mode === 'play') {
     if (e.code === 'Space') { e.preventDefault(); callMate(); }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') tryDash();
+  } else if (G.mode === 'creature') {
+    if (e.code === 'Space') { e.preventDefault(); CR.ability(); }
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') CR.dash();
   }
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyM') toggleMute();

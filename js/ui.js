@@ -247,9 +247,17 @@ $('bMute').addEventListener('click', toggleMute);
 $('bCall').addEventListener('click', callMate);
 $('bDash').addEventListener('click', tryDash);
 /* クリーチャーステージ(試作) */
-const crStart = from => { SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {}); CR.start(from); };
-$('bCreature').addEventListener('click', () => crStart(G.species));
-$('bLand').addEventListener('click', () => crStart(G.res ? G.res.species : G.species));
+// 細胞ステージの終わりの形質を受け継ぐ。タイトルから入ったときは、選んだ生き物の最初の形
+const crInfo = fromResult => {
+  if (fromResult && G.res && G.build) return { species: G.res.species, diet: G.res.diet, build: Object.assign({}, G.build) };
+  const sp = G.species;
+  return { species: sp, diet: PLAYABLE[sp].diet, build: startBuild(sp) };
+};
+const crStart = info => { SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {}); CR.start(info); };
+$('bCreature').addEventListener('click', () => crStart(crInfo(false)));
+$('bLand').addEventListener('click', () => crStart(crInfo(true)));
+$('bAb').addEventListener('click', () => CR.ability());
+$('bJump').addEventListener('click', () => CR.dash());
 $('bPose').addEventListener('click', () => CR.cyclePose());
 $('bCrBack').addEventListener('click', toTitle);
 $('bCrMute').addEventListener('click', toggleMute);
