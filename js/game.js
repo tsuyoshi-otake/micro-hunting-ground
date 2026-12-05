@@ -194,6 +194,7 @@ function updatePlayer(dt) {
   vmax *= mossMul(p, p.onMoss);
   if (p.onMoss > .8 && G.mode === 'play' && G.playT > 4) hintOnce('moss', '', tt(p.sp.chain === 'tardi' ? 'toast.moss.tardi.d' : 'toast.moss.d'));
   if (p.latch) { vmax *= .4; turn *= .5; }
+  if (G.species === 'amoeba') vmax *= 1 + .35 * Math.sin(p.t * 2.2);   // 仮足を伸ばしては体が追いつく(平均の速さは同じ)
   if (p.stun > 0 || G.grow) thr = 0;
   if (p.dashT > 0) { vmax *= 2.5; thr = 1; }
   if (p.engulf) vmax *= struggle(p, thr, dt);
@@ -389,10 +390,23 @@ function updateNPC(c, dt) {
   } else {
     // 空腹の肉食は、獲物を探してまっすぐ速めに泳ぎ回る(目のない種は、ぶつかって獲物に気づく)
     const search = sp.diet !== 'herb' && !sp.lurk && c.hunger > .5;
-    c.wa += rnd(-1, 1) * dt * (search ? 1.1 : 2.2); want = c.wa; v = ref * sp.spd * (sp.wk || .3) * Math.min(1, sf) * (search ? 1.9 : 1);
+    c.wa += rnd(-1, 1) * dt * (search ? 1.1 : c.id === 'didi' ? .5 : 2.2); want = c.wa; v = ref * sp.spd * (sp.wk || .3) * Math.min(1, sf) * (search ? 1.9 : 1);
   }
   if (c.rest > 0 && c.state !== 'flee') { v *= .5; }
   c.onMoss = lerp(c.onMoss || 0, c.mossT || 0, 1 - Math.exp(-dt * 6)); v *= mossMul(c, c.onMoss);
+  // 種ごとの動きの癖。平均の速さはほぼ変えずに、時間の使い方を実物に寄せる(落ち着いているときだけ)
+  const calm = c.state === 'wander' || c.state === 'graze';
+  if (c.id === 'roti' || c.id === 'rotiS') {   // ワムシ: コケに足でくっついて止まり、繊毛冠で餌を集める(泳いでは止まる)
+    c.stickCd = (c.stickCd == null ? rnd(2, 8) : c.stickCd) - dt;
+    if (!calm) c.stick = 0;
+    else if (c.stick > 0) { c.stick -= dt; v = 0; want = c.a; }
+    else if (c.stickCd <= 0 && c.mossT) { c.stick = rnd(3, 7); c.stickCd = rnd(7, 13); }
+  } else if (sp.chain === 'tardi' && calm) {   // クマムシ: 歩いては立ち止まる
+    if (c.pauseT > 0) { c.pauseT -= dt; v = 0; }
+    else if ((c.goT = (c.goT == null ? rnd(1, 4) : c.goT) - dt) <= 0) { c.pauseT = rnd(.6, 1.6); c.goT = rnd(2.5, 5); }
+  } else if (c.id === 'didi' && c.state === 'wander') {   // ディディニウム: 速くまっすぐ泳ぎ、急に向きを変える
+    if ((c.runT = (c.runT || 0) - dt) <= 0) { c.runT = rnd(.7, 1.8); c.wa += rnd(1.2, 2.4) * (rnd() < .5 ? -1 : 1); }
+  } else if (sp.lurk) v *= 1 + .35 * Math.sin(c.t * 2.2 + c.seed * 9);   // アメーバ: 仮足を伸ばしては体が追いつく(脈打つように進む)
   // 前端でさわって確かめ、コケに当たったら回避反応
   if (sp.ar && c.arT <= 0 && c.arCd <= 0) { c.feel = (c.feel || 0) - dt; if (c.feel <= 0) { c.feel = .1; const f = c.R * (sp.sc * 1.2 + .1); if (mossAt(c.x + Math.cos(c.a) * f, c.y + Math.sin(c.a) * f, c.R * .05)) startAR(c); } }
   if (c.arT > 0) {
