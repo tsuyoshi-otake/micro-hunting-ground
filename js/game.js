@@ -594,6 +594,7 @@ function spawnMote(m, anywhere) {
   const vr = viewRadius(), S = levelScale(G.stage), a = rnd(TAU), d = anywhere ? Math.sqrt(rnd()) * vr * 1.3 : vr * rnd(1.02, 1.3), t = rnd();
   m.x = G.cam.x + Math.cos(a) * d; m.y = G.cam.y + Math.sin(a) * d; m.vx = m.vy = 0; m.rot = rnd(TAU); m.sa = rnd(TAU); m.st = rnd(2);
   m.kind = t < .52 ? 0 : t < .8 ? 1 : 2;                       // 0: 粒  1: 桿菌  2: ピントの外れた粒
+  m.z = m.kind === 2 ? rnd(.75, 1) * (rnd() < .5 ? -1 : 1) : (rnd() * 2 - 1) * rnd();   // 焦点面からの距離(-1 奥 〜 1 手前)
   m.r = (m.kind === 2 ? rnd(2.5, 6) : m.kind === 1 ? rnd(1.6, 3.4) : .5 + rnd() * rnd() * 2.2) * S; m.al = m.kind === 2 ? rnd(.16, .34) : rnd(.6, 1);
   return m;
 }

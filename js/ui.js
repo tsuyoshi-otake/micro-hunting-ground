@@ -140,16 +140,20 @@ function drawMarks(seen) {
    色収差、周辺ほど甘くなるピント、明部のにじみ、周辺減光、粒状感。WebGLが使えなければそのまま写す。 */
 const POST = { gl: null, c2: null };
 const POST_FS = `precision highp float;
-uniform sampler2D T; uniform vec2 R; uniform float t; uniform float px; varying vec2 v;
+uniform sampler2D T; uniform vec2 R; uniform float t; uniform float px; uniform float df; varying vec2 v;
 float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 vec3 tap(vec2 u, vec2 d, float ca){ return vec3(texture2D(T,u+d*ca).r, texture2D(T,u).g, texture2D(T,u-d*ca).b); }
 void main(){
   vec2 d=v-.5; vec2 c=d; c.x*=R.x/R.y; float r2=dot(c,c);
   float ca=.0012+.0075*r2;
-  vec2 b=vec2(px/R.x,px/R.y)*(.75+3.4*r2);
+  vec2 b=vec2(px/R.x,px/R.y)*(.75+1.5*r2);
   vec3 c0=tap(v,d,ca);
   vec3 s=tap(v+b*vec2(1.,1.),d,ca)+tap(v+b*vec2(-1.,1.),d,ca)+tap(v+b*vec2(1.,-1.),d,ca)+tap(v+b*vec2(-1.,-1.),d,ca);
   vec3 col=mix(c0,s*.25,.62);
+  if(df>.01){ vec2 e=vec2(px/R.x,px/R.y)*(2.+df*16.); vec3 q=vec3(0.);
+    float j0=h(gl_FragCoord.xy)*6.2832;
+    for(int i=0;i<8;i++){ float a=float(i)*.785398+j0; q+=texture2D(T,v+e*vec2(cos(a),sin(a))).rgb+texture2D(T,v+e*(.35+.3*h(gl_FragCoord.yx+float(i)))*vec2(cos(a+.39),sin(a+.39))).rgb; }
+    col=mix(col,q/16.,clamp(df*1.6,0.,1.)); }
   vec2 w=b*5.5;
   vec3 g=(texture2D(T,v+w*vec2(1.,.3)).rgb+texture2D(T,v+w*vec2(-.3,1.)).rgb+texture2D(T,v+w*vec2(-1.,-.3)).rgb+texture2D(T,v+w*vec2(.3,-1.)).rgb)*.25;
   col=mix(col,max(col,g),.2);
@@ -170,10 +174,16 @@ function initPost() {
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    POST.w = POST.h = 0; POST.gl = gl; POST.u = { R: gl.getUniformLocation(pr, 'R'), t: gl.getUniformLocation(pr, 't'), px: gl.getUniformLocation(pr, 'px') };
+    POST.w = POST.h = 0; POST.gl = gl; POST.u = { R: gl.getUniformLocation(pr, 'R'), t: gl.getUniformLocation(pr, 't'), px: gl.getUniformLocation(pr, 'px'), df: gl.getUniformLocation(pr, 'df') };
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); POST.gl = null; });
     cv.addEventListener('webglcontextrestored', () => initPost());
   } catch (e) { POST.gl = null; if (!POST.c2) { try { POST.c2 = cv.getContext('2d'); } catch (e2) { /* 表示できない */ } } }
+}
+/* ピント送り: 対物レンズを切り替えたときと、観察を始めたときは、いったんぼけてからピントが合う */
+function defocus() {
+  let d = G.focusIn || 0;
+  if (G.grow) d = Math.max(d, Math.sin(Math.PI * clamp((G.grow.t - .6) / 2.1, 0, 1)) * .75);
+  return REDUCED ? 0 : d;
 }
 function post() {
   const gl = POST.gl;
@@ -181,7 +191,7 @@ function post() {
     gl.viewport(0, 0, cv.width, cv.height);
     if (POST.w !== scene.width || POST.h !== scene.height) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene); POST.w = scene.width; POST.h = scene.height; }
     else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGB, gl.UNSIGNED_BYTE, scene);
-    gl.uniform2f(POST.u.R, cv.width, cv.height); gl.uniform1f(POST.u.t, (G.t * .37) % 1); gl.uniform1f(POST.u.px, G.dpr);
+    gl.uniform2f(POST.u.R, cv.width, cv.height); gl.uniform1f(POST.u.t, (G.t * .37) % 1); gl.uniform1f(POST.u.px, G.dpr); gl.uniform1f(POST.u.df, defocus());
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   } else if (POST.c2) { POST.c2.setTransform(1, 0, 0, 1, 0, 0); POST.c2.drawImage(scene, 0, 0); }
 }
@@ -305,7 +315,7 @@ function drawMinis() {
 const START_KEY = { carn: ['toast.start.carn', 'toast.start.carn.d'], herb: ['toast.start.herb', 'toast.start.herb.d'], omni: ['toast.start.omni', 'toast.start.omni.d'] };
 function startGame(species, keep) {
   SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {});
-  newGame(species, keep); G.mode = 'play'; G.perk = inherited(species);
+  newGame(species, keep); G.mode = 'play'; G.perk = inherited(species); G.focusIn = keep ? 0 : .8;
   document.body.classList.add('playing'); show('title', false); show('result', false); show('pause', false); show('editor', false);
   UI.last = {};
   if (!keep) { const [t1, t2] = START_KEY[PL().diet]; toast(tt(t1, { name: spName(G.species) }), tt(t2) + (G.perk ? ' ' + tt('rec.inherit.on', { card: tt(CARD_KEY[G.perk][0]), perk: tt(PERK_KEY[G.perk]) }) : ''), G.perk ? 5200 : 3400); }
@@ -459,6 +469,7 @@ function frame(ts) {
   try {
     if (G.mode === 'play' || G.mode === 'title') update(dt);
     else if (G.mode === 'milestone') updateMilestone(dt);
+    if (G.focusIn) G.focusIn = G.focusIn < .01 ? 0 : G.focusIn * Math.exp(-dt * 2.4);
     render(); hud();
     if (G.mode === 'editor') drawPreview(dt);
   } catch (e) { if (!frame.warned) { frame.warned = true; console.error(e); } }
