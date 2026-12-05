@@ -3,7 +3,7 @@
 const CR = (() => {
   const W = CRW, TILE = W.TILE, M = W.MARGIN;
   let R = null, ok = null, cam = { x: 0, y: 0 }, zoom = 1, T = 0;
-  const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], ripples: [], hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
+  const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], ripples: [], carcasses: [], scavCd: 0, hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
   const poseName = p => p === 'sprawl' ? tt('cr.pose.sprawl') : p === 'balance' ? tt('cr.pose.balance') : tt('cr.pose.upright');
   const abName = d => d === 'carn' ? tt('cr.ab.roar') : d === 'herb' ? tt('cr.ab.hide') : tt('cr.ab.call');
   const abDesc = d => d === 'carn' ? tt('cr.ab.roar.d') : d === 'herb' ? tt('cr.ab.hide.d') : tt('cr.ab.call.d');
@@ -164,6 +164,7 @@ const CR = (() => {
     const D = R.dyn; D.clear();
     for (const list of S.berries.values()) for (const b of list) if (!b.gone && near(b, 60)) D.push(b.x, b.y, 2.4, .95, 3.4, 3.4, b.a, 55, b.c, 0, b.seed);
     for (const h of S.herds.values()) for (const g of h) if (near(g, 300)) W.emitGrazer(D, g);
+    for (const c of S.carcasses) if (near(c, 300)) W.emitGrazer(D, c);
     const emit = (c, fn, cap) => { const n0 = D.n; fn(D, c); if (nearWater(c, (c.len || 60) + 60)) sinkRange(n0, D.n, cap); };
     for (const b of S.beetles) if (!b.gone && near(b, 300)) emit(b, W.emitBeetle, 3 * b.sc);
     for (const p of S.preds) if (near(p, 700)) emit(p, W.emitTetra, capOf(p));
@@ -288,7 +289,11 @@ const CR = (() => {
     for (const g of R.gen.values()) for (const n of g.nests) if (!n.home) {
       const d = Math.hypot(n.x - pc.x, n.y - pc.y);
       if (d < 2000 && !S.herds.has(n.id)) { const herd = []; for (let i = 0; i < 4; i++) { const a = i * 1.6 + Math.random(); herd.push({ x: n.x + Math.cos(a) * 130, y: n.y + Math.sin(a) * 110, a: a + 2, v: 0, sc: .74 + Math.random() * .1, t: Math.random() * 9, walk: 0, seed: Math.random() * 50, wa: a, home: n }); } S.herds.set(n.id, herd); }
-      else if (d > 2800 && S.herds.has(n.id)) S.herds.delete(n.id);
+      else if (d > 2800 && S.herds.has(n.id)) { for (const g of S.herds.get(n.id)) g.removed = true; S.herds.delete(n.id); }
+      else if (S.herds.has(n.id)) {   // 減った群れは、しばらくすると巣で子が生まれて戻る
+        const h = S.herds.get(n.id);
+        if (h.length < 4 && h.regen && T > h.regen) { const a = Math.random() * 6.3; h.push({ x: n.x + Math.cos(a) * 40, y: n.y + Math.sin(a) * 40, a, v: 0, sc: .5 + Math.random() * .08, t: 0, walk: 0, seed: Math.random() * 50, wa: a, home: n }); h.regen = h.length < 4 ? T + 45 : 0; }
+      }
     }
   }
 
@@ -314,6 +319,15 @@ const CR = (() => {
     if (g && g.moss.some(m => Math.hypot(L.foot[0] - m[0], L.foot[1] - m[1]) < m[2] * .75)) return;
     S.prints.push({ x: L.foot[0], y: L.foot[1], a: c.a + (c.pp.biped > .5 ? 0 : L.side * .25 * (L.fore ? 1 : -1)), s: c.len / 260 * (c.pp.biped > .5 ? 1.05 : .95), toes: c.pp.biped > .5 ? 3 : (L.fore ? 4 : 5), wet: Math.max(0, Math.min(1, Math.max(1 - f / 80, (c.wet || 0) * .9))), fade: 1, t: T });
     if (S.prints.length > 260) S.prints.shift();
+  }
+  const onScreen = o => Math.abs(o.x - cam.x) * zoom < R.cvs.clientWidth / 2 + 80 && Math.abs(o.y - cam.y) * zoom < R.cvs.clientHeight / 2 + 80;
+  function startEat(q, c, t, full) { q.state = 'eat'; q.eatC = c; q.eatT = t; q.fullK = full; q.tgt = null; }
+  function killGrazer(q, g) {
+    g.dead = true;
+    for (const h of S.herds.values()) { const i = h.indexOf(g); if (i >= 0) { h.splice(i, 1); h.regen = T + 45; } }
+    const c = { kind: 'grazer', x: g.x, y: g.y, a: g.a, sc: g.sc, seed: g.seed, t: g.t, walk: 0, v: 0, dead: true, tuck: 1, meat: 10, age: 0 };
+    S.carcasses.push(c); startEat(q, c, 10, 45);
+    if (onScreen(g) && !S.hints.kill) { S.hints.kill = 1; toast('', tt('cr.fx.kill')); }
   }
   function update(dt) {
     T += dt;
@@ -357,8 +371,29 @@ const CR = (() => {
       if (b.freeze > 0) { b.v = 0; continue; }
       const d = Math.hypot(b.x - p.x, b.y - p.y);
       let v = 28, want = (b.wa += (Math.random() - .5) * dt * 3);
-      const flee = d < 150 && !(S.dead > 0);
-      if (flee) { want = Math.atan2(b.y - p.y, b.x - p.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; }
+      const hunter = S.preds.find(q => q.tgt === b && Math.hypot(q.x - b.x, q.y - b.y) < 220);
+      const flee = (d < 150 && !(S.dead > 0)) || !!hunter;
+      if (flee) { const fx = hunter || p; want = Math.atan2(b.y - fx.y, b.x - fx.x) + Math.sin(T * 5 + b.sc * 9) * .6; v = 104; b.food = null; }
+      else {
+        // 食べ物探し: 食べ残しの肉か、地面の実へ向かい、着いたら少しのあいだ食べる
+        b.think = (b.think || 0) - dt; b.munch = (b.munch || 0) - dt;
+        if (b.think <= 0) {
+          b.think = .5 + Math.random() * .4; b.food = null;
+          let bd = 1e9;
+          for (const c of S.carcasses) { const dd = Math.hypot(c.x - b.x, c.y - b.y); if (c.meat > 0 && dd < 340 && dd < bd) { bd = dd; b.food = c; } }
+          if (!b.food) for (const list of S.berries.values()) for (const be of list) { if (be.gone) continue; const dd = Math.abs(be.x - b.x) + Math.abs(be.y - b.y); if (dd < 220 && dd < bd) { bd = dd; b.food = be; } }
+        }
+        const fo = b.food;
+        if (fo && (fo.gone || (fo.meat != null && fo.meat <= 0))) b.food = null;
+        else if (fo) {
+          const dd = Math.hypot(fo.x - b.x, fo.y - b.y), reach = fo.meat != null ? 34 * fo.sc + 8 : 12;
+          if (dd > reach) { want = Math.atan2(fo.y - b.y, fo.x - b.x); v = 44; }
+          else { v = 0; want = Math.atan2(fo.y - b.y, fo.x - b.x);
+            if (fo.meat != null) fo.meat -= dt * .15;
+            else if (b.munch <= 0) { fo.gone = true; fo.t = 30; b.munch = 1.4; b.food = null; } }
+        }
+        if (b.munch > 0) v = 0;
+      }
       // 水には入らない。逃げるときは岸に沿って走り、うろつくときは向きそのものを陸へ変える(水ぎわで行ったり来たりしない)
       const fb = W.shoreF(b.x, b.y);
       if (fb < 70) {
@@ -370,38 +405,70 @@ const CR = (() => {
       b.v += (v - b.v) * (1 - Math.exp(-dt * 8));
       b.x += Math.cos(b.a) * b.v * dt; b.y += Math.sin(b.a) * b.v * dt; b.walk += b.v * dt / 30;
     }
-    // 甲羅のある草食: 巣のまわりで草を食む
+    // 甲羅のある草食: 巣のまわりで草を食む。肉食が来ると逃げ、噛まれると甲羅に首と脚を引っこめて耐える
     for (const herd of S.herds.values()) for (const g of herd) {
-      g.t += dt; const pr = S.preds.find(q => Math.hypot(q.x - g.x, q.y - g.y) < 320);
+      g.t += dt; g.tuckT = (g.tuckT || 0) - dt;
+      const pr = S.preds.find(q => Math.hypot(q.x - g.x, q.y - g.y) < 320 && q.state !== 'eat' && !(q.full > 0));
       let want = g.wa, v = 0;
-      if (pr) { want = Math.atan2(g.y - pr.y, g.x - pr.x); v = 46; g.graze = false; }
+      if (g.tuckT > 0) v = 0;
+      else if (pr) { want = Math.atan2(g.y - pr.y, g.x - pr.x); v = 46; g.graze = false; }
       else { if (Math.random() < dt * .25) g.graze = !g.graze; g.wa += (Math.random() - .5) * dt; if (Math.hypot(g.x - g.home.x, g.y - g.home.y) > 240) g.wa = Math.atan2(g.home.y - g.y, g.home.x - g.x); want = g.wa; v = g.graze ? 0 : 16; }
+      g.tuck = Math.max(0, Math.min(1, (g.tuck || 0) + (g.tuckT > 0 ? dt * 5 : -dt * .8)));
       g.a += Math.max(-1.2 * dt, Math.min(1.2 * dt, angd(g.a, want)));
       g.v += (v - g.v) * (1 - Math.exp(-dt * 3)); g.x += Math.cos(g.a) * g.v * dt; g.y += Math.sin(g.a) * g.v * dt; g.walk += g.v * dt / 30;
     }
-    // 仲間(雑食の特技): 少しのあいだ後ろについてくる
+    // 仲間(雑食の特技): 少しのあいだ後ろについてくる。近くに甲虫がいれば捕まえて食べる
     for (const k of S.kin) {
-      k.life -= dt; const tx = p.x - Math.cos(p.a + k.off) * 140, ty = p.y - Math.sin(p.a + k.off) * 140, d = Math.hypot(tx - k.x, ty - k.y);
-      const want = Math.atan2(ty - k.y, tx - k.x); k.a += Math.max(-4 * dt, Math.min(4 * dt, angd(k.a, want)));
-      k.v += ((d > 30 ? 150 : 0) - k.v) * (1 - Math.exp(-dt * 4)); k.x += Math.cos(k.a) * k.v * dt; k.y += Math.sin(k.a) * k.v * dt; tickTetra(k, dt);
+      k.life -= dt;
+      let tx = p.x - Math.cos(p.a + k.off) * 140, ty = p.y - Math.sin(p.a + k.off) * 140, sp = 150;
+      const bug = S.beetles.find(b => !b.gone && Math.hypot(b.x - k.x, b.y - k.y) < 170);
+      if (bug) { tx = bug.x; ty = bug.y; sp = 175; if (k.mouth && Math.hypot(bug.x - k.mouth.x, bug.y - k.mouth.y) < 18 * bug.sc + 6) { bug.gone = true; bug.t = 8; if (onScreen(k)) SFX.play('eat'); } }
+      const d = Math.hypot(tx - k.x, ty - k.y), want = Math.atan2(ty - k.y, tx - k.x);
+      k.a += Math.max(-4 * dt, Math.min(4 * dt, angd(k.a, want)));
+      k.v += ((d > (bug ? 4 : 30) ? sp : 0) - k.v) * (1 - Math.exp(-dt * 4)); k.x += Math.cos(k.a) * k.v * dt; k.y += Math.sin(k.a) * k.v * dt; tickTetra(k, dt);
     }
     S.kin = S.kin.filter(k => k.life > 0);
-    // 大きな肉食: 見つけると追い、時間がたつか巣に逃げこまれるとあきらめる。毒をもらうとしばらく近寄らない
+    // 大きな肉食: 一番ねらいやすい獲物(自分・仲間・甲羅のある草食・甲虫)を見つけて追う。しとめたら食べ、
+    // 食べ終えるとしばらく満腹で何も襲わない。時間がたつか、巣や水に逃げこまれるとあきらめる。毒をもらうとしばらく近寄らない
+    const safe = Math.hypot(p.x - W.HOME.x, p.y - W.HOME.y) < 62 + 90;
+    const preyOk = (o, k) => W.shoreF(o.x, o.y) >= 10 && (k === 'player' ? !(S.dead > 0) && S.inv <= 0 && !safe : k === 'kin' ? o.life > 0 : k === 'grazer' ? !o.dead && !o.removed : !o.gone);
     for (const q of S.preds) {
-      q.cd -= dt; q.rest -= dt; q.stun -= dt; q.sick -= dt; q.flee -= dt;
-      const home = W.HOME, safe = Math.hypot(p.x - home.x, p.y - home.y) < 62 + 90;
-      const targets = [p, ...S.kin].filter(o => (o === p ? !(S.dead > 0) && S.inv <= 0 && !safe : true) && W.shoreF(o.x, o.y) >= 10);   // 水の中の相手は狙わない
-      let tgt = null, td = 1e9; for (const o of targets) { const d = Math.hypot(o.x - q.x, o.y - q.y); if (d < td) { td = d; tgt = o; } }
-      const seeR = tgt === p && S.hideT > 0 ? 110 : 440;
-      const can = tgt && q.rest <= 0 && q.sick <= 0 && q.stun <= 0;
-      if (q.state === 'chase') { q.chaseT += dt; if (!can || q.chaseT > 9 || td > 900 || (tgt === p && S.hideT > 0 && td > 160)) { q.state = 'roam'; q.rest = 3; } }
-      else if (can && td < seeR) { q.state = 'chase'; q.chaseT = 0; if (tgt === p && !S.hints.chase) { S.hints.chase = 1; toast(tt('toast.chase'), tt('cr.chase.d')); } SFX.play('alert'); }
+      q.cd -= dt; q.rest -= dt; q.stun -= dt; q.sick -= dt; q.flee -= dt; q.full = (q.full || 0) - dt;
+      const dq = o => Math.hypot(o.x - q.x, o.y - q.y);
+      const able = q.rest <= 0 && q.sick <= 0 && q.stun <= 0 && q.full <= 0;
+      if (q.state === 'chase') {
+        q.chaseT += dt; const t = q.tgt, d = t ? dq(t) : 1e9;
+        if (!able || !t || !preyOk(t, q.tk) || q.chaseT > (q.tk === 'grazer' ? 18 : 10) || d > 900 || (q.tk === 'player' && S.hideT > 0 && d > 160)) { q.state = 'roam'; q.rest = 3; q.tgt = null; }
+      } else if (q.state !== 'eat' && able) {
+        // 距離に重みをかけて、一番ねらいやすい相手を選ぶ(甲虫は小さいので後回し)
+        let best = null, bs = 1e9;
+        const look = (o, k, w, r) => { if (!preyOk(o, k)) return; const d = dq(o); if (d < r && d * w < bs) { bs = d * w; best = [o, k]; } };
+        look(p, 'player', 1, S.hideT > 0 ? 110 : 440);
+        for (const k of S.kin) look(k, 'kin', .9, 440);
+        for (const h of S.herds.values()) for (const g of h) look(g, 'grazer', .8, 480);
+        for (const b of S.beetles) look(b, 'beetle', 1.7, 260);
+        if (best) {
+          q.state = 'chase'; q.chaseT = 0; q.tgt = best[0]; q.tk = best[1];
+          if (q.tk === 'player') { if (!S.hints.chase) { S.hints.chase = 1; toast(tt('toast.chase'), tt('cr.chase.d')); } SFX.play('alert'); }
+        }
+      }
       let want = q.wa, v = 40;
       if (q.stun > 0) v = 0;
       else if (q.flee > 0 || (q.sick > 0 && Math.hypot(q.x - p.x, q.y - p.y) < 480)) { want = Math.atan2(q.y - p.y, q.x - p.x); v = q.flee > 0 ? 120 : 70; }
-      else if (q.state === 'chase' && tgt && W.shoreF(tgt.x, tgt.y) < 10) { q.state = 'roam'; q.rest = 2.5; q.wa = uphill(q.x, q.y); want = q.wa; }   // 水に逃げこまれたらあきらめる
-      else if (q.state === 'chase' && tgt) { want = Math.atan2(tgt.y - q.y, tgt.x - q.x); v = 150; }
-      else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0 || q.sick > 0) v = 20; }
+      else if (q.state === 'eat') {
+        // 獲物にかぶりついて、首を左右に振りながら食べる
+        const c = q.eatC; q.eatT -= dt;
+        if (c) { c.meat -= dt * .8; want = Math.atan2(c.y - q.y, c.x - q.x) + Math.sin(T * 3.2) * .35; v = q.mouth && Math.hypot(c.x - q.mouth.x, c.y - q.mouth.y) > 34 ? 30 : 0; }
+        else v = 0;
+        if (q.eatT <= 0 || (c && c.meat <= 0)) { q.state = 'roam'; q.full = q.fullK || 40; q.rest = 2; q.eatC = null; }
+        // 食事中でも、すぐそばまで来た相手には噛みつく
+        if (q.cd <= 0 && q.mouth && preyOk(p, 'player') && Math.hypot(p.x - q.mouth.x, p.y - q.mouth.y) < 70) { q.cd = 1.6; predBite(q); }
+      }
+      else if (q.state === 'chase' && q.tgt) {
+        want = Math.atan2(q.tgt.y - q.y, q.tgt.x - q.x); v = q.tk === 'beetle' ? 120 : 150;
+        if (q.tk === 'grazer' && q.mouth) { const md = Math.hypot(q.tgt.x - q.mouth.x, q.tgt.y - q.mouth.y); if (md < 110) v = Math.max(26, Math.min(150, (md - 26) * 2.4 + (q.tgt.v || 0))); }   // 甲羅の獲物には、近づいたら速さを落として噛みつく
+      }
+      else { q.wa += (Math.random() - .5) * dt * .8; if (Math.hypot(q.x - q.home.x, q.y - q.home.y) > 520) q.wa = Math.atan2(q.home.y - q.y, q.home.x - q.x); want = q.wa; if (q.rest > 0 || q.sick > 0 || q.full > 0) v = 20; }
       { const ax = q.x + Math.cos(want) * 120, ay = q.y + Math.sin(want) * 120, fq = W.shoreF(q.x, q.y);   // 大きな肉食は水に入らない
         if (W.shoreF(ax, ay) < 30 || fq < 40) { want = q.flee > 0 || q.sick > 0 ? shoreSteer(q.x, q.y, want, fq) : uphill(q.x, q.y) + (Math.random() - .5) * .6; if (q.state !== 'chase') q.wa = want; } }
       q.a += Math.max(-2.4 * dt, Math.min(2.4 * dt, angd(q.a, want)));
@@ -409,10 +476,28 @@ const CR = (() => {
       q.x += Math.cos(q.a) * q.v * dt; q.y += Math.sin(q.a) * q.v * dt;
       if (q.kx) { q.x += q.kx * dt; q.y += q.ky * dt; q.kx *= Math.exp(-dt * 4); q.ky *= Math.exp(-dt * 4); }
       tickTetra(q, dt);
-      if (q.state === 'chase' && q.mouth && q.cd <= 0 && tgt) {
-        if (tgt !== p && Math.hypot(tgt.x - q.mouth.x, tgt.y - q.mouth.y) < 40) { tgt.life = 0; q.cd = 1.6; q.rest = 2.5; q.state = 'roam'; SFX.play('bite'); }
-        else if (tgt === p && p.nodes.some((n, i) => i % 2 === 0 && Math.hypot(n.x - q.mouth.x, n.y - q.mouth.y) < 26)) { q.cd = 1.6; q.state = 'roam'; predBite(q); }
+      // 噛みつき
+      const t = q.tgt;
+      if (q.state === 'chase' && q.mouth && q.cd <= 0 && t) {
+        const md = Math.hypot(t.x - q.mouth.x, t.y - q.mouth.y);
+        if (q.tk === 'kin' && md < 40) { t.life = 0; q.cd = 1.6; startEat(q, null, 3, 12); if (onScreen(q)) SFX.play('bite'); }
+        else if (q.tk === 'beetle' && md < 22 * t.sc + 6) { t.gone = true; t.t = 8; q.cd = 1.2; startEat(q, null, 2, 10); if (onScreen(q)) SFX.play('bite'); }
+        else if (q.tk === 'grazer' && md < 60 * t.sc + 10) {
+          // 甲羅に阻まれることもある。3 回通ると倒れる
+          q.cd = 1.25; t.tuckT = 3.5; t.tuck = Math.max(t.tuck || 0, .5);
+          const ka = Math.atan2(t.y - q.y, t.x - q.x); t.x += Math.cos(ka) * 6; t.y += Math.sin(ka) * 6;
+          if (Math.random() < .55) { t.hp = (t.hp == null ? 3 : t.hp) - 1; if (onScreen(t)) SFX.play('bite'); }
+          if (t.hp <= 0) killGrazer(q, t);
+        }
+        else if (q.tk === 'player' && p.nodes.some((n, i) => i % 2 === 0 && Math.hypot(n.x - q.mouth.x, n.y - q.mouth.y) < 26)) { q.cd = 1.6; q.state = 'roam'; q.tgt = null; predBite(q); }
       }
+    }
+    // 食べ残し: 肉食・甲虫・自分(肉食か雑食なら)が食べて減り、なくなると甲羅だけが残って、やがて消える
+    for (const c of S.carcasses) { c.age += dt; if (c.meat <= 0) c.bones = (c.bones || 0) + dt; }
+    S.carcasses = S.carcasses.filter(c => (c.bones || 0) < 45 && Math.hypot(c.x - p.x, c.y - p.y) < 2600);
+    S.scavCd -= dt;
+    if (diet !== 'herb' && p.mouth && S.scavCd <= 0 && !(S.dead > 0)) for (const c of S.carcasses) {
+      if (c.meat > 0 && Math.hypot(c.x - p.mouth.x, c.y - p.mouth.y) < 46 * c.sc + 10) { c.meat -= 1; S.scavCd = .6; eat(1, 6); if (!S.hints.scav) { S.hints.scav = 1; toast('', tt('cr.fx.scavenge')); } break; }
     }
     while (S.ripples.length && T - S.ripples[0].t > S.ripples[0].life) S.ripples.shift();
     // 足あとは時間とともに薄れる
@@ -536,7 +621,7 @@ const CR = (() => {
     S.speedK = 1 + .07 * (Math.max(1, speedPts(b, tr.species)) - 1);
     S.player = W.mkTetra('amph', W.HOME.x + 70, W.HOME.y + 10, -.5, S.player ? S.player.pose : 'sprawl', tr);
     W.followChain(S.player);
-    S.kin = []; S.prints = []; S.ripples = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
+    S.kin = []; S.prints = []; S.ripples = []; S.carcasses = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
     S.preds = []; S.beetles = []; S.herds.clear(); S.popT = 0;
     cam.x = S.player.x; cam.y = S.player.y; zoom = Math.max(.45, Math.min(1.4, Math.min(innerWidth, innerHeight) / 700));
     G.mode = 'creature'; G.phase = 'creature'; G.ptr.active = false; G.keys = {};

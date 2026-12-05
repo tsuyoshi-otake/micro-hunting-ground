@@ -360,17 +360,28 @@ const CRW = (() => {
   }
   function emitGrazer(I, g) {
     const ca = Math.cos(g.a), sa = Math.sin(g.a), sc = g.sc, T = (lx, ly, z) => [g.x + (lx * ca - ly * sa) * sc, g.y + (lx * sa + ly * ca) * sc, z * sc];
-    const shell = [.62, .56, .43], skin = [.46, .44, .38];
-    for (const [lx, r, z] of [[46, 40, 14], [30, 52, 16], [10, 58, 17], [-10, 58, 17], [-30, 52, 16], [-46, 40, 14]]) { const p = T(lx, 0, z); I.push(p[0], p[1], p[2], .6, r * sc, r * sc, g.a, 30, shell, (lx + 60) * sc, g.seed, 0, 0, r * sc); }
-    const bob = Math.sin(g.t * 1.3) * 4 + (g.graze ? Math.sin(g.t * 6) * 3 : 0);
-    capsule(I, T(48, 0, 18), T(80 + bob, 0, 16), 13 * sc, 11 * sc, .9, 31, skin, g.seed);
-    let p = T(92 + bob, 0, 16); I.push(p[0], p[1], p[2], .8, 15 * sc, 15 * sc, g.a, 31, skin, 0, g.seed, 0, 1, 15 * sc);
-    p = T(106 + bob, 0, 12); I.push(p[0], p[1], p[2], .8, 8 * sc, 8 * sc, g.a, 31, skin, 0, g.seed, 0, 4, 8 * sc);
+    // tuck: 首と脚を甲羅に引っこめた度合い。dead: 食べ残し(甲羅と、残った肉だけ)
+    const tk = g.dead ? 1 : (g.tuck || 0), shell = g.dead ? [.42, .38, .30] : [.62, .56, .43], skin = [.46, .44, .38];
+    for (const [lx, r, z] of [[46, 40, 14], [30, 52, 16], [10, 58, 17], [-10, 58, 17], [-30, 52, 16], [-46, 40, 14]]) { const p = T(lx, 0, z * (g.dead ? .85 : 1)); I.push(p[0], p[1], p[2], .6, r * sc, r * sc, g.a, 30, shell, (lx + 60) * sc, g.seed, 0, 0, r * sc); }
+    if (g.dead) {
+      const m = Math.max(0, Math.min(1, g.meat / 10));
+      // 首のあった所から肉がのぞく(甲羅に隠れない位置)。食べられるほど小さく、暗くなる
+      if (m > 0) for (const [lx, ly, r, z, pale] of [[86, 0, 19, 10, 0], [99, 13, 12, 6, 0], [97, -14, 11, 6, 0], [74, 18, 7, 9, 1], [80, -17, 6, 9, 1]]) {
+        const p = T(lx, ly, z), k = .45 + .55 * m, col = pale ? [.56, .36, .30] : [.34 * (.75 + .25 * m), .09, .07];
+        I.push(p[0], p[1], p[2], .45, r * k * 1.35 * sc, r * k * .9 * sc, g.a + lx * .07, 31, col, 0, g.seed + lx, 0, 0, r * sc);
+      }
+      else for (const [lx, ly] of [[86, 4], [96, -8]]) { const p = T(lx, ly, 3); I.push(p[0], p[1], p[2], .6, 6 * sc, 2.4 * sc, g.a + lx, 13, [.78, .74, .64], 0, 0); }   // 食べ尽くされたあとの骨
+      return;
+    }
+    const bob = (Math.sin(g.t * 1.3) * 4 + (g.graze ? Math.sin(g.t * 6) * 3 : 0)) * (1 - tk), hx = -34 * tk;
+    capsule(I, T(48, 0, 18), T(80 + bob + hx, 0, 16), 13 * sc, 11 * sc, .9, 31, skin, g.seed);
+    let p = T(92 + bob + hx, 0, 16); I.push(p[0], p[1], p[2], .8, 15 * sc, 15 * sc, g.a, 31, skin, 0, g.seed, 0, 1, 15 * sc);
+    p = T(106 + bob + hx, 0, 12); I.push(p[0], p[1], p[2], .8, 8 * sc, 8 * sc, g.a, 31, skin, 0, g.seed, 0, 4, 8 * sc);
     for (const sd of [1, -1]) {
-      p = T(97 + bob, sd * 10, 22); I.push(p[0], p[1], p[2], 1, 2.4 * sc, 2.4 * sc, g.a, 12, [.16, .11, .07], 0, 0);
+      p = T(97 + bob + hx, sd * 10, 22); I.push(p[0], p[1], p[2], 1, 2.4 * sc, 2.4 * sc, g.a, 12, [.16, .11, .07], 0, 0);
       for (const fx of [36, -34]) {
         const ph = g.walk * 3 + ((fx > 0) === (sd > 0) ? 0 : Math.PI);
-        const A = T(fx, sd * 44, 12), B = T(fx + 8 + 8 * Math.sin(ph), sd * 62, 3 + Math.max(0, Math.cos(ph)) * 4 * (g.v > 3 ? 1 : 0));
+        const A = T(fx, sd * 44, 12), B = T(fx + 8 + 8 * Math.sin(ph), sd * (62 - 22 * tk), 3 + Math.max(0, Math.cos(ph)) * 4 * (g.v > 3 ? 1 : 0));
         capsule(I, A, B, 13 * sc, 11 * sc, .8, 31, skin, g.seed, 2, 2);
         for (const k of [-1, 0, 1]) { const d = g.a + k * .35; I.push(B[0] + Math.cos(d) * 10 * sc, B[1] + Math.sin(d) * 10 * sc, 3 * sc, .7, 2.6 * sc, 2.6 * sc, d, 13, [.30, .26, .20], 0, 0); }
       }
