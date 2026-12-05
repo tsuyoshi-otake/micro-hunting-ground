@@ -230,11 +230,8 @@ function startGame(species, keep) {
 function togglePause() {
   if (G.mode === 'play') { G.mode = 'pause'; show('pause', true); $('bResume').focus(); }
   else if (G.mode === 'pause') { G.mode = 'play'; show('pause', false); G.keys = {}; }
-  else if (G.mode === 'creature') { G.mode = 'crpause'; show('pause', true); $('bResume').focus(); }
-  else if (G.mode === 'crpause') { G.mode = 'creature'; show('pause', false); G.keys = {}; }
 }
 function toTitle() {
-  if (G.phase === 'creature') CR.exit();
   document.body.classList.remove('playing'); show('pause', false); show('result', false); show('editor', false); show('title', true);
   clearTimeout(toastTimer); $('toast').classList.remove('on');
   newGame(G.species || 'tardi'); G.mode = 'title';
@@ -246,25 +243,6 @@ $('bAgain').addEventListener('click', toTitle);
 $('bMute').addEventListener('click', toggleMute);
 $('bCall').addEventListener('click', callMate);
 $('bDash').addEventListener('click', tryDash);
-/* クリーチャーステージ(試作) */
-// 細胞ステージの終わりの形質を受け継ぐ。タイトルから入ったときは、選んだ生き物の最初の形
-const crInfo = fromResult => {
-  if (fromResult && G.res && G.build) return { species: G.res.species, diet: G.res.diet, build: Object.assign({}, G.build) };
-  const sp = G.species;
-  return { species: sp, diet: PLAYABLE[sp].diet, build: startBuild(sp) };
-};
-const crStart = info => { SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {}); CR.start(info); };
-$('bCreature').addEventListener('click', () => crStart(crInfo(false)));
-$('bLand').addEventListener('click', () => crStart(crInfo(true)));
-$('bAb').addEventListener('click', () => CR.ability());
-$('bJump').addEventListener('click', () => CR.dash());
-$('bPose').addEventListener('click', () => CR.cyclePose());
-$('bCrBack').addEventListener('click', toTitle);
-$('bCrMute').addEventListener('click', toggleMute);
-{ const crv = $('crv');
-  crv.addEventListener('pointermove', ptrMove);
-  crv.addEventListener('pointerdown', e => { ptrMove(e); G.ptr.down = true; G.ptr.touch = e.pointerType === 'touch'; });
-  crv.addEventListener('pointerleave', () => { if (!G.ptr.touch) G.ptr.active = false; }); }
 function finishGame() {
   G.mode = 'result'; releaseLatch();
   const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot;
@@ -308,7 +286,6 @@ function frame(ts) {
   // 1回の例外で画面全体が止まらないよう、次の画面は必ず予約する
   requestAnimationFrame(frame);
   try {
-    if (G.phase === 'creature') { CR.frame(dt); return; }
     if (G.mode === 'play' || G.mode === 'title') update(dt);
     render(); hud();
     if (G.mode === 'editor') drawPreview(dt);
