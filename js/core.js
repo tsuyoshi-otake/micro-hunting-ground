@@ -97,9 +97,30 @@ addEventListener('keyup', e => { G.keys[e.code] = false; });
 addEventListener('blur', () => { G.keys = {}; });
 
 /* ---------- 効果音(合成) ---------- */
+/* 効果音: CC0 の録音素材(sfx/*.mp3、出典は README)。読めない環境(HTML を直接開いたときなど)では合成音で鳴らす */
+const SFX_FILES = { pierce: ['pierce1', 'pierce2'], suck: ['suck1', 'suck2', 'suck3'], eat: ['eat1', 'eat2', 'eat3'], bite: ['bite'], hurt: ['hurt'], alert: ['alert'], part: ['part'], meteor: ['meteor'], grow: ['grow'], mile: ['mile'], call: ['call'], shock: ['shock'], poison: ['poison'], dash: ['dash'], die: ['die'] };
+const SFX_GAIN = { pierce: .55, suck: .28, eat: .42, bite: .7, hurt: .6, alert: .45, part: .5, meteor: .32, grow: .55, mile: .55, call: .45, shock: .38, poison: .45, dash: .45, die: .7 };
 const SFX = {
-  ac: null, on: true,
-  init() { if (this.ac) return; try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.on = false; } },
+  ac: null, on: true, buf: {}, loading: false,
+  init() { if (this.ac) return; try { this.ac = new (window.AudioContext || window.webkitAudioContext)(); this.load(); } catch (e) { this.on = false; } },
+  load() {
+    if (this.loading || !this.ac || location.protocol === 'file:') return; this.loading = true;
+    for (const n of new Set(Object.values(SFX_FILES).flat())) {
+      fetch(`sfx/${n}.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+        .then(b => new Promise((ok, ng) => this.ac.decodeAudioData(b, ok, ng)))
+        .then(d => { this.buf[n] = d; }).catch(() => { /* 読めなければ合成音のまま */ });
+    }
+  },
+  sample(k) {
+    const list = SFX_FILES[k], b = list && this.buf[list[(Math.random() * list.length) | 0]];
+    if (!b) return false;
+    try {
+      const a = this.ac, src = a.createBufferSource(), g = a.createGain();
+      src.buffer = b; src.playbackRate.value = .93 + Math.random() * .14;   // 毎回少しだけ高さを変えて、同じ音の繰り返しに聞こえないように
+      g.gain.value = SFX_GAIN[k] || .5; src.connect(g).connect(a.destination); src.start();
+    } catch (e) { /* 音が出せなくても遊べる */ }
+    return true;
+  },
   tone(f0, f1, dur, type = 'sine', vol = .12, delay = 0) {
     if (!this.on || !this.ac) return;
     try {
@@ -110,6 +131,8 @@ const SFX = {
     } catch (e) { /* 音が出せなくても遊べる */ }
   },
   play(k) {
+    if (!this.on || !this.ac) return;
+    if (this.sample(k)) return;
     switch (k) {
       case 'pierce': this.tone(1500, 500, .07, 'triangle', .1); break;
       case 'suck': this.tone(rnd(140, 220), rnd(260, 420), .09, 'sine', .07); break;

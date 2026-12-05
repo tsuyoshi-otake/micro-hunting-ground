@@ -97,13 +97,15 @@ npx serve .
 | ファイル | 内容 |
 |---|---|
 | `index.html` | 画面の骨組みとスタイル |
-| `js/core.js` | 定数、パーツ定義、全体状態、入力、効果音(合成) |
+| `js/core.js` | 定数、パーツ定義、全体状態、入力、効果音(録音素材の再生と、読めないときの合成音) |
 | `js/draw.js` | 体・小物の焼き込みと描画 |
 | `js/world.js` | 種の定義、背景の小物、出現管理 |
 | `js/game.js` | ルール、ほかの生き物の行動、水流 |
 | `js/i18n.js` | 7言語の辞書、言語の自動選択と切り替え |
 | `js/ui.js` | 描画順、仕上げのシェーダー、画面外の案内、HUD、エディタ、起動 |
 | `tools/check-i18n.js` | 翻訳辞書の検査 |
+| `sfx/*.mp3` | 効果音(CC0 素材から作成。出典は「ライセンスと素材」) |
+| `LICENSE` | MIT ライセンス |
 
 フォントは Google Fonts から読み込む。オフラインでは端末のフォントで表示される。
 
@@ -130,6 +132,18 @@ Spore の細胞フェーズと比べて、次の点は違うか、まだ入っ�
 ## クリーチャーステージ(いったん外した)
 
 上陸したあとの段階(Spore のクリーチャーステージにあたるもの)を試作したが、いったん外した。試作は `creature-stage-prototype` ブランチに残っている。
+
+## ライセンスと素材
+
+- **コード**: MIT ライセンス([LICENSE](LICENSE))。
+- **効果音**(`sfx/`): 次の CC0 1.0(パブリックドメイン)の素材を、切り出し・音量の正規化・重ね合わせをして mp3 にしたもの。CC0 なので表記の義務はないが、出典として残す。
+  | 素材 | 作者 | 使った音 |
+  |---|---|---|
+  | [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx)(OpenGameArt) | rubberduck | 吸う、泡の食べる音、毒、ジェット、傷を負う・食べられるときのぬめり |
+  | [8 wet squish, slurp impacts](https://opengameart.org/content/8-wet-squish-slurp-impacts)(OpenGameArt) | Independent.nu(投稿: qubodup) | 刺す、噛まれる |
+  | [SFX Kit](https://github.com/wyzowl/sfx-kit)(GitHub) | Wyzowl | 泡のポップ、ぶつかる音、警告、パーツ入手、鉱物片、成長、節目、求愛コール、電気 |
+- **フォント**: DM Mono、Shippori Mincho、Zen Kaku Gothic New(いずれも SIL Open Font License 1.1)。Google Fonts からブラウザが読み込むので、このリポジトリには含めていない。
+- 効果音のファイルが読めない環境(HTML を直接開いたときなど)では、Web Audio で合成した音で鳴らす。
 
 ## 謝辞
 
