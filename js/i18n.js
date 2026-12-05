@@ -196,6 +196,23 @@ const STR = {
   'b.complete.d': ['全パーツを発見', 'Find every part', '发现全部部件', '發現全部部件', '모든 부품 발견', 'Encuentra todas las partes', 'Encontre todas as partes'],
   'b.flawless': ['無傷の系譜', 'Unbroken Line', '无伤血脉', '無傷血脈', '무결한 계보', 'Linaje intacto', 'Linhagem intacta'],
   'b.flawless.d': ['一度も食べられずにクリア', 'Finish without ever being eaten', '一次都没被吃就通关', '一次都沒被吃就通關', '한 번도 먹히지 않고 클리어', 'Termina sin que te devoren nunca', 'Termine sem nunca ser devorado'],
+  /* クリーチャーステージ(試作) */
+  'cr.try': ['クリーチャーステージを試す(試作)', 'Try the creature stage (prototype)', '试玩生物阶段(试作)', '試玩生物階段(試作)', '크리처 단계 체험(시제품)', 'Probar la fase de criatura (prototipo)', 'Testar a fase de criatura (protótipo)'],
+  'cr.land': ['上陸する(試作)', 'Go ashore (prototype)', '登上陆地(试作)', '登上陸地(試作)', '상륙하기(시제품)', 'Salir a tierra (prototipo)', 'Ir para a terra (protótipo)'],
+  'cr.proto': ['試作 · 第1世代', 'Prototype · Generation 1', '试作 · 第1代', '試作 · 第1代', '시제품 · 1세대', 'Prototipo · Generación 1', 'Protótipo · Geração 1'],
+  'cr.lineage': ['{name}の子孫', 'Descended from the {name}', '{name}的后代', '{name}的後代', '{name}의 후손', 'Desciende de: {name}', 'Descende de: {name}'],
+  'cr.brain': ['脳の発達', 'Brain', '大脑发育', '大腦發育', '뇌 발달', 'Cerebro', 'Cérebro'],
+  'cr.pose': ['姿', 'Posture', '姿态', '姿態', '자세', 'Postura', 'Postura'],
+  'cr.pose.sprawl': ['4本足', 'Four legs', '四足', '四足', '네 발', 'Cuatro patas', 'Quatro patas'],
+  'cr.pose.balance': ['しっぽで釣り合う2本足', 'Two legs, tail for balance', '用尾巴平衡的双足', '用尾巴平衡的雙足', '꼬리로 균형 잡는 두 발', 'Dos patas, cola de contrapeso', 'Duas patas, cauda de contrapeso'],
+  'cr.pose.upright': ['直立の2本足', 'Upright on two legs', '直立双足', '直立雙足', '직립 두 발', 'Erguido sobre dos patas', 'Ereto sobre duas patas'],
+  'cr.back': ['タイトルへ', 'Title', '返回标题', '返回標題', '타이틀로', 'Inicio', 'Início'],
+  'cr.start': ['上陸した', 'You made landfall', '登上了陆地', '登上了陸地', '상륙했다', 'Has salido a tierra', 'Você chegou à terra'],
+  'cr.start.d': ['実や小さな虫に口を当てて食べる。大きな肉食からは逃げる。「姿」で歩き方を切り替えられる(試作)', 'Touch fruit or small bugs with your mouth to eat. Run from big carnivores. Switch how you walk with Posture (prototype)', '用嘴碰到果实或小虫就能吃掉。遇到大型肉食者就逃。可用「姿态」切换走法(试作)', '用嘴碰到果實或小蟲就能吃掉。遇到大型肉食者就逃。可用「姿態」切換走法(試作)', '열매나 작은 벌레에 입을 대면 먹는다. 큰 육식 생물에게서는 도망친다. 「자세」로 걷는 방식을 바꿀 수 있다(시제품)', 'Toca frutos o bichos pequeños con la boca para comer. Huye de los carnívoros grandes. Cambia tu forma de andar con Postura (prototipo)', 'Toque frutos ou pequenos insetos com a boca para comer. Fuja dos grandes carnívoros. Mude o jeito de andar em Postura (protótipo)'],
+  'cr.chase.d': ['大きな肉食が追ってくる。逃げ切るか、自分の巣まで戻ろう', 'A big carnivore is after you. Outrun it or get back to your nest', '大型肉食者追过来了。甩掉它，或者回到自己的巢', '大型肉食者追過來了。甩掉牠，或者回到自己的巢', '큰 육식 생물이 쫓아온다. 따돌리거나 자기 둥지로 돌아가자', 'Un gran carnívoro te persigue. Escápate o vuelve a tu nido', 'Um grande carnívoro está atrás de você. Fuja ou volte ao seu ninho'],
+  'cr.dead.d': ['巣の卵から生まれ直す', 'You hatch again from an egg in your nest', '从巢里的卵重新孵化', '從巢裡的卵重新孵化', '둥지의 알에서 다시 태어난다', 'Vuelves a nacer de un huevo en tu nido', 'Você nasce de novo de um ovo no seu ninho'],
+  'cr.nogl': ['この端末ではクリーチャーステージを表示できない(WebGL 2 が必要)', 'This device cannot show the creature stage (WebGL 2 is required)', '此设备无法显示生物阶段(需要 WebGL 2)', '此裝置無法顯示生物階段(需要 WebGL 2)', '이 기기에서는 크리처 단계를 표시할 수 없다(WebGL 2 필요)', 'Este dispositivo no puede mostrar la fase de criatura (requiere WebGL 2)', 'Este aparelho não consegue mostrar a fase de criatura (requer WebGL 2)'],
+  'cr.canvas': ['上から見た浜辺。生き物を操作して食べ物を探す', 'A shore seen from above. Steer your creature to find food', '从上方俯瞰的水边。操纵生物寻找食物', '從上方俯瞰的水邊。操縱生物尋找食物', '위에서 내려다본 물가. 생물을 조종해 먹이를 찾는다', 'Una orilla vista desde arriba. Guía a tu criatura en busca de comida', 'Uma margem vista de cima. Guie sua criatura em busca de comida'],
 };
 
 let LANG = 'ja', LI = 0;

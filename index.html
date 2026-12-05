@@ -29,6 +29,24 @@ button{font:inherit;color:inherit}
 #wrap{position:relative;height:100%;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
 #marks{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#crv{position:absolute;inset:0;width:100%;height:100%;display:none;cursor:crosshair}
+#crhud{display:none}
+body.creature #crv,body.creature #crhud{display:block}
+body.creature #view,body.creature #marks{display:none}
+#crspec{left:18px;top:14px;display:flex;flex-direction:column;gap:6px;padding:8px 12px;background:rgba(236,238,234,.72);border:1px solid rgba(26,32,36,.25)}
+#crspec b{font-family:var(--f-display);font-weight:800;font-size:19px;letter-spacing:.06em;line-height:1.2}
+#crhp{display:flex;gap:3px}
+#crhp i{width:15px;height:7px;border:1px solid var(--ink);background:var(--ink)}
+#crhp i.off{background:transparent}
+#crbrain{right:18px;top:14px;display:grid;gap:4px;justify-items:end;text-align:right;padding:8px 12px;background:rgba(236,238,234,.72);border:1px solid rgba(26,32,36,.25)}
+#crbrain .segs{display:grid;grid-template-columns:repeat(5,22px);gap:3px}
+#crbrain .segs i{height:8px;border:1px solid var(--ink)}
+#crbrain .segs i.on{background:var(--ink)}
+#crbrain .num{font-size:17px}
+#crhud .cap{color:var(--ink);opacity:.8}
+@media (max-width:640px){#crspec,#crbrain{padding:5px 8px;top:10px}#crspec{left:10px}#crbrain{right:10px}#crspec b{font-size:15px}#crbrain .segs{grid-template-columns:repeat(5,14px)}#crbrain .num{font-size:14px}#cracts{right:10px;bottom:10px}}
+#cracts{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#bCreature{margin-top:2px;justify-self:start;align-self:flex-start}
 #wrap.hit #view{animation:hit .28s ease-out}
 @keyframes hit{0%{filter:contrast(1.5) saturate(.2) blur(2px)}100%{filter:none}}
 
@@ -133,6 +151,12 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 <div id="wrap">
   <canvas id="view" data-i18n-aria="canvas" aria-label="顕微鏡の視野。クマムシを操作して獲物を狩る"></canvas>
   <canvas id="marks" aria-hidden="true"></canvas>
+  <canvas id="crv" data-i18n-aria="cr.canvas" aria-label="上から見た浜辺。生き物を操作して食べ物を探す"></canvas>
+  <div id="crhud">
+    <div class="note" id="crspec"><span class="cap" data-i18n="cr.proto">試作 · 第1世代</span><b id="crname"></b><div id="crhp"></div></div>
+    <div class="note" id="crbrain"><span class="cap" data-i18n="cr.brain">脳の発達</span><span class="num">1 / 5</span><div class="segs"><i class="on"></i><i></i><i></i><i></i><i></i></div><span class="cap">DNA</span><span class="num" id="crdna">0</span></div>
+    <div id="cracts"><button class="btn small" id="bCrMute" type="button">音 ON</button><button class="btn small" id="bCrBack" type="button" data-i18n="cr.back">タイトルへ</button><button class="btn" id="bPose" type="button"></button></div>
+  </div>
 
   <div id="spec" class="note hud">
     <span class="cap"><span data-i18n="hud.specimen">標本</span> <span class="num" id="gen">第1世代</span></span>
@@ -171,6 +195,7 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
         <button class="choice" type="button" data-sp="didi"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.carn">肉食</span><b data-i18n="sp.didi">ディディニウム</b><span class="tr" data-i18n="trait.didi">泳ぎが速く、獲物を吸うのも速い。ゾウリムシ狩りの名手。</span></button>
         <button class="choice" type="button" data-sp="amoeba"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.omni">雑食</span><b data-i18n="sp.amoeba">アメーバ</b><span class="tr" data-i18n="trait.amoeba">何でも包みこんで食べる雑食。遅いが体力が多く、毒が効かない。</span></button>
       </div>
+      <button class="btn small" id="bCreature" type="button" data-i18n="cr.try">クリーチャーステージを試す(試作)</button>
       <dl class="keys">
         <dt data-i18n="key.move">マウス / タッチ</dt><dd data-i18n="key.move.d">ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
         <dt class="kb">Space</dt><dd class="kb" data-i18n="key.call.d">求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
@@ -203,7 +228,7 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
         <p id="rLead" style="margin:8px 0 12px"></p>
         <dl class="stats" id="rStats"></dl>
         <ul class="badges" id="rBadges"></ul>
-        <div class="foot" style="margin-top:16px"><span></span><button class="btn" id="bAgain" type="button" data-i18n="res.again">もう一度しずくに戻る</button></div>
+        <div class="foot" style="margin-top:16px"><button class="btn small" id="bLand" type="button" data-i18n="cr.land">上陸する(試作)</button><button class="btn" id="bAgain" type="button" data-i18n="res.again">もう一度しずくに戻る</button></div>
       </div>
     </div>
   </section>
@@ -213,6 +238,9 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 <script src="js/draw.js"></script>
 <script src="js/world.js"></script>
 <script src="js/game.js"></script>
+<script src="js/cr-gl.js"></script>
+<script src="js/cr-world.js"></script>
+<script src="js/cr-game.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

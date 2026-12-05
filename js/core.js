@@ -76,7 +76,7 @@ const toWorld = (sx, sy) => ({ x: G.cam.x + (sx - G.W / 2) / G.cam.zoom, y: G.ca
 
 /* ---------- 入力 ---------- */
 function ptrMove(e) {
-  const r = cv.getBoundingClientRect();
+  const r = (G.phase === 'creature' ? $('crv') : cv).getBoundingClientRect();
   G.ptr.sx = e.clientX - r.left; G.ptr.sy = e.clientY - r.top; G.ptr.active = true;
 }
 cv.addEventListener('pointermove', ptrMove);
@@ -128,5 +128,5 @@ const SFX = {
     }
   },
 };
-function muteLabel() { $('bMute').textContent = tt(SFX.on ? 'btn.sound.on' : 'btn.sound.off'); }
+function muteLabel() { const s = tt(SFX.on ? 'btn.sound.on' : 'btn.sound.off'); $('bMute').textContent = s; if ($('bCrMute')) $('bCrMute').textContent = s; }
 function toggleMute() { SFX.on = !SFX.on; muteLabel(); }
