@@ -131,7 +131,13 @@ const CRW = (() => {
      prof: 頭の先(0)からしっぽの先(1)までの、半径(体長に対する比)と、上下のつぶれ */
   const AMPH = [[0, 8, .55], [.037, 16, .55], [.080, 23, .55], [.123, 27, .58], [.173, 25, .62], [.228, 31, .62], [.302, 36, .62], [.383, 37, .62], [.463, 35, .62], [.531, 30, .64], [.586, 23, .7], [.667, 16, .8], [.759, 10, .9], [.852, 6, .9], [.938, 3.6, .9], [1, 2, .9]].map(([t, r, f]) => [t, r / 324, f]);
   const PRED = [[0, 9, .7], [.035, 17, .72], [.07, 22, .75], [.11, 20, .8], [.15, 16, .82], [.2, 20, .8], [.26, 29, .78], [.33, 34, .78], [.40, 34, .78], [.47, 30, .8], [.54, 22, .85], [.64, 14, .9], [.75, 9, .9], [.86, 5, .9], [1, 2, .9]].map(([t, r, f]) => [t, r / 324, f]);
+  // クマムシの子孫: ずんぐりした樽形で、しっぽはない。節のくびれがある
+  const BEAR = [[0, 16, .72], [.035, 34, .74], [.08, 46, .76], [.14, 54, .78], [.24, 60, .8], [.36, 64, .82], [.5, 65, .82], [.64, 63, .82], [.76, 58, .82], [.86, 50, .84], [.94, 37, .86], [.985, 20, .9], [1, 10, .9]].map(([t, r, f]) => [t, r / 324, f]);
   const SPECIES = {
+    bear: { len: 190, prof: BEAR, body: 10, limb: 11, col: [.50, .36, .20], limbCol: [.54, .40, .24], eye: [.04, .03, .03], eyeR: .021, skinV: 5, spine: [.56, .52, .40], spines: [.25, .7], fore: .18, hind: .76, toes: [4, 4],
+      legT: [.18, .38, .58, .76], und: .2, linR: false, creases: [.15, .33, .51, .69, .86],
+      // 8 本足 → 前の 1 対を上げて 6 本で歩く → 後ろの 1 対で立ち、前の 1 対は腕、間の 2 対はおなかにたたむ
+      poses: { sprawl: { lift: 0, pitch: 0, biped: 0, tailUp: 0 }, balance: { lift: .02, pitch: .17, biped: 1, tailUp: 0 }, upright: { lift: .11, pitch: 1.2, biped: 1, tailUp: 0 } } },
     amph: { len: 250, prof: AMPH, body: 10, limb: 11, col: [.36, .34, .21], limbCol: [.42, .38, .25], eye: [.42, .32, .10], eyeR: .02, spine: [.56, .52, .40], spines: [.23, .62], fore: .25, hind: .56, toes: [4, 5] },
     pred: { len: 430, prof: PRED, body: 40, limb: 41, col: [.24, .23, .21], limbCol: [.22, .21, .19], eye: [.55, .40, .08], eyeR: .011, spine: [.36, .32, .26], spines: [.18, .58], fore: .27, hind: .5, toes: [3, 3] },
   };
@@ -155,10 +161,17 @@ const CRW = (() => {
   function mkTetra(kind, x, y, a, pose, tr, scale = 1) {
     const S = SPECIES[kind], lin = tr ? LINEAGE[tr.species] || LINEAGE.tardi : null, N = 18;
     const len = S.len * scale * (lin ? lin.len * (1 + .05 * (tr.flag || 0)) : 1), gap = len / (N - 1);
-    const c = { kind, S, lin, tr, x, y, a, v: 0, len, nodes: [], pose, pp: Object.assign({}, POSES[pose]), legs: [], t: Math.random() * 10, seed: Math.random() * 100, walk: 0, scale };
+    const c = { kind, S, lin, tr, x, y, a, v: 0, len, nodes: [], pose, pp: Object.assign({}, (S.poses || POSES)[pose]), legs: [], t: Math.random() * 10, seed: Math.random() * 100, walk: 0, scale };
     for (let i = 0; i < N; i++) c.nodes.push({ x: x - Math.cos(a) * gap * i, y: y - Math.sin(a) * gap * i });
-    for (const [gt, side, fore] of [[S.fore, 1, 1], [S.fore, -1, 1], [S.hind, 1, 0], [S.hind, -1, 0]]) c.legs.push({ gt, side, fore, foot: null, from: null, to: null, st: 0, stepping: false });
+    if (S.legT) S.legT.forEach((gt, i) => { for (const side of [1, -1]) c.legs.push({ gt, side, fore: i === 0 ? 1 : 0, pair: i, foot: null, from: null, to: null, st: 0, stepping: false }); });
+    else for (const [gt, side, fore] of [[S.fore, 1, 1], [S.fore, -1, 1], [S.hind, 1, 0], [S.hind, -1, 0]]) c.legs.push({ gt, side, fore, foot: null, from: null, to: null, st: 0, stepping: false });
     return c;
+  }
+  // 脚の役目: 歩く / 腕 / たたむ(クマムシの子孫が立ったときの、間の 2 対)
+  function legRole(c, L) {
+    const pp = c.pp;
+    if (c.S.legT) { if (L.pair === 0 && pp.biped > .5) return 'arm'; if ((L.pair === 1 || L.pair === 2) && pp.pitch > .6) return 'tuck'; return 'walk'; }
+    return L.fore && pp.biped > .5 ? 'arm' : 'walk';
   }
   // 体の芯をたどる(頭が先頭)。節と節の角度に上限を設けて、折れ重ならないようにする
   function followChain(c) {
@@ -175,8 +188,8 @@ const CRW = (() => {
   // 体の点(t): 姿勢に応じて、腰より前は起こし、しっぽは後ろへ流す
   function bodyPoint(c, t) {
     const S = c.S, len = c.len, pp = c.pp, th = S.hind, hip = chainAt(c, th), P = chainAt(c, t), [rr, fl0] = prof(S.prof, t), L = c.lin;
-    const rs = L ? (t < .17 ? L.head : L.r) : 1, r = rr * len * rs, fl = fl0 * (L ? L.fl : 1);
-    const und = pp.biped < .5 ? Math.sin(t * 7 - c.walk * 1.2) * len * .014 * (1 - pp.biped) * (1 + 2.2 * (c.swim || 0) * t) : 0;   // 泳ぐときは、しっぽを大きく振る
+    const rs = L ? (t < .17 ? L.head : (S.linR === false ? 1 : L.r)) : 1, r = rr * len * rs, fl = fl0 * (L ? L.fl : 1);
+    const und = pp.biped < .5 ? Math.sin(t * 7 - c.walk * 1.2) * len * .014 * (S.und == null ? 1 : S.und) * (1 - pp.biped) * (1 + 2.2 * (c.swim || 0) * t) : 0;   // 泳ぐときは、しっぽを大きく振る
     let x, y, z;
     const lift = pp.lift * len;
     if (t < th) {
@@ -207,23 +220,27 @@ const CRW = (() => {
   function updateLegs(c, dt, onStep) {
     const len = c.len, pp = c.pp, sp = Math.abs(c.v), dur = Math.max(.13, Math.min(.3, .32 - sp / len * .25));
     const ca = Math.cos(c.a), sa = Math.sin(c.a);
+    const many = !!c.S.legT;
     for (const L of c.legs) {
-      const isArm = L.fore && pp.biped > .5;
+      const role = legRole(c, L);
       const g = bodyPoint(c, L.gt), ga = Math.cos(g.a), gs = Math.sin(g.a);
       let fwd, lat;
-      if (pp.biped > .5) { fwd = .015; lat = .135; } else { fwd = L.fore ? .075 : -.05; lat = L.fore ? .24 : .26; }
+      if (many) { if (pp.pitch > .6) { fwd = .015; lat = .15; } else { fwd = [.05, .02, -.01, -.06][L.pair]; lat = g.r / len + .09; } }
+      else if (pp.biped > .5) { fwd = .015; lat = .135; } else { fwd = L.fore ? .075 : -.05; lat = L.fore ? .24 : .26; }
       L.rest = [g.x + ga * fwd * len - gs * lat * len * L.side, g.y + gs * fwd * len + ga * lat * len * L.side];
-      if (isArm) { L.foot = null; L.stepping = false; continue; }
+      if (role !== 'walk') { L.foot = null; L.stepping = false; continue; }
       if (!L.foot) L.foot = [L.rest[0], L.rest[1], 0];
       if (L.stepping) {
         L.st += dt / dur; const k = Math.min(1, L.st), e = k * k * (3 - 2 * k);
-        L.foot = [L.from[0] + (L.to[0] - L.from[0]) * e, L.from[1] + (L.to[1] - L.from[1]) * e, Math.sin(Math.PI * k) * len * (.035 + pp.biped * .03)];
+        L.foot = [L.from[0] + (L.to[0] - L.from[0]) * e, L.from[1] + (L.to[1] - L.from[1]) * e, Math.sin(Math.PI * k) * len * (many ? .028 : .035 + pp.biped * .03)];
         if (k >= 1) { L.stepping = false; L.foot[2] = 0; if (onStep) onStep(c, L); }
       } else {
-        const d = Math.hypot(L.foot[0] - L.rest[0], L.foot[1] - L.rest[1]), lim = len * (pp.biped > .5 ? .1 : .085) + sp * dur * .35;
+        const d = Math.hypot(L.foot[0] - L.rest[0], L.foot[1] - L.rest[1]), lim = len * (many ? (pp.pitch > .6 ? .08 : .055) : pp.biped > .5 ? .1 : .085) + sp * dur * .35;
         if (d > lim || (sp < 2 && d > len * .03)) {
-          const others = c.legs.filter(o => o !== L && !(o.fore && pp.biped > .5));
-          const pair = pp.biped > .5 ? others : others.filter(o => o.fore !== L.fore && o.side === L.side || o.fore === L.fore && o.side !== L.side);
+          const others = c.legs.filter(o => o !== L && legRole(c, o) === 'walk');
+          // 8 本足は波のように: 同じ側のとなりの脚と、反対側の同じ対の脚が上がっている間は待つ
+          const pair = many ? others.filter(o => (o.side === L.side && Math.abs(o.pair - L.pair) === 1) || (o.side !== L.side && o.pair === L.pair))
+            : pp.biped > .5 ? others : others.filter(o => o.fore !== L.fore && o.side === L.side || o.fore === L.fore && o.side !== L.side);
           if (!pair.some(o => o.stepping)) {
             L.stepping = true; L.st = 0; L.from = L.foot.slice();
             L.to = [L.rest[0] + ca * c.v * dur * .55, L.rest[1] + sa * c.v * dur * .55, 0];
@@ -239,7 +256,7 @@ const CRW = (() => {
     let col = (L ? L.col : S.col).slice(), limbCol = (L ? L.limb : S.limbCol).slice();
     if (c.hide > 0) { const k = Math.min(1, c.hide); col = col.map((v, i) => v + ([.66, .58, .44][i] - v) * k * .8); limbCol = limbCol.map((v, i) => v + ([.62, .55, .42][i] - v) * k * .8); }
     if (c.hurt > 0) col[0] += c.hurt * .25;
-    const wetK = L ? Math.min(1, c.wet || 0) : 0, bodyMat = S.body + (L ? L.v * .05 : 0) + wetK * .0125, limbMat = S.limb + wetK * .24;   // 材質の端数でぬれ具合を渡す
+    const wetK = L ? Math.min(1, c.wet || 0) : 0, bodyMat = S.body + (S.skinV != null ? S.skinV * .05 : L ? L.v * .05 : 0) + wetK * .0125, limbMat = S.limb + wetK * .24;   // 材質の端数でぬれ具合を渡す
     let s = 0, prev = null;
     const nb = Math.ceil(len / 1.6);
     for (let i = 0; i <= nb; i++) {
@@ -247,15 +264,20 @@ const CRW = (() => {
       if (prev) s += Math.hypot(b.x - prev.x, b.y - prev.y);
       prev = b;
       const head = Math.max(0, Math.min(1, (.17 - t) / .07));
-      I.push(b.x, b.y, b.z, b.fl, b.r, b.r, b.a, bodyMat, col, s, c.seed, 0, head, b.r);
+      let r = b.r, cc = col;
+      if (S.creases) { let w = 0; for (const tb of S.creases) w += Math.exp(-(((t - tb) / .02) ** 2)); r *= 1 - .025 * w; cc = col.map(v => v * (1 - .42 * Math.min(1, w))); }   // (細くしすぎると、となりの太い球に隠れて見えない)   // 節のくびれ(細く、暗く)
+      I.push(b.x, b.y, b.z, b.fl, r, r, b.a, bodyMat, cc, s, c.seed, 0, head, b.r);
     }
     const side = (b, d, sd) => [b.x - Math.sin(b.a) * d * sd, b.y + Math.cos(b.a) * d * sd];
     const top = b => b.z + b.r * b.fl;
     // 目: 眼点の数で大きさが変わる
     const hb = bodyPoint(c, .074), ha = hb.a, eyeK = c.tr ? .7 + .15 * (tr.eye || 0) : 1;
     for (const sd of [1, -1]) {
-      const [ex, ey] = side(hb, len * .052 * (L ? L.head : 1), sd);
-      I.push(ex + Math.cos(ha) * len * .01, ey + Math.sin(ha) * len * .01, hb.z + hb.r * hb.fl * .7, 1, len * S.eyeR * eyeK, len * S.eyeR * eyeK, ha, 12, S.eye, 0, c.seed);
+      const off = len * .052 * (L ? L.head : 1), [ex0, ey0] = side(hb, off, sd), ex = ex0 + Math.cos(ha) * len * .01, ey = ey0 + Math.sin(ha) * len * .01;
+      // 目は体の表面に置く(頭のうしろの太い所にも隠れないよう、近くの体の高さの一番高い所)
+      let ez = 0; for (let t = 0; t <= .22; t += .02) { const b = bodyPoint(c, t), d2 = (ex - b.x) ** 2 + (ey - b.y) ** 2; if (d2 < b.r * b.r) ez = Math.max(ez, b.z + b.r * b.fl * Math.sqrt(1 - d2 / (b.r * b.r))); }
+      ez -= len * S.eyeR * eyeK * .3;
+      I.push(ex, ey, ez, 1, len * S.eyeR * eyeK, len * S.eyeR * eyeK, ha, 12, S.eye, 0, c.seed);
     }
     // 口の形(細胞ステージの口): 吻針 → 牙、ろ過口 → ひげ、咽頭ポンプ → 吸いつく唇
     const snout = bodyPoint(c, .01), sa = snout.a;
@@ -298,11 +320,13 @@ const CRW = (() => {
     }
     // フラジェラ: しっぽに薄いひれ
     // (真上からは縦のひれが線にしか見えないので、イモリの尾のように左右へ薄く張り出させる)
-    if (tr.flag) for (let t = .6; t <= .985; t += .014) {
-      const b = bodyPoint(c, t), env = Math.sin(Math.PI * (t - .6) / .385), w = env * len * .017 * (1 + tr.flag * .35), ray = Math.round(t / .014) % 2 ? .82 : 1; if (w < .4) continue;
+    const f0 = S.legT ? .8 : .6;
+    if (tr.flag) for (let t = f0; t <= .985; t += .014) {
+      const b = bodyPoint(c, t), env = Math.sin(Math.PI * (t - f0) / (.985 - f0)), w = env * len * .017 * (1 + tr.flag * .35), ray = Math.round(t / .014) % 2 ? .82 : 1; if (w < .4) continue;
       for (const sd of [1, -1]) { const [x, y] = side(b, b.r * .62 + w * .5, sd); I.push(x, y, b.z + b.r * b.fl * .1, .3, len * .009, w, b.a, 16, [.66 * ray, .44 * ray, .26 * ray], 0, c.seed); }
     }
     // 脚と腕
+    if (S.legT) { emitBearLegs(I, c, limbMat, limbCol, tr); const m = bodyPoint(c, 0); c.mouth = { x: m.x + Math.cos(m.a) * 3, y: m.y + Math.sin(m.a) * 3, z: m.z }; c.center = bodyPoint(c, .5); return; }
     for (const Lg of c.legs) {
       const g = bodyPoint(c, Lg.gt), ga = Math.cos(g.a), gs = Math.sin(g.a);
       const lat = [-gs * Lg.side, ga * Lg.side, 0], fw = [ga, gs, 0];
@@ -340,6 +364,112 @@ const CRW = (() => {
     const m = bodyPoint(c, 0); c.mouth = { x: m.x + Math.cos(m.a) * 3, y: m.y + Math.sin(m.a) * 3, z: m.z };
     c.center = bodyPoint(c, S.hind * .8);
   }
+
+  // クマムシの子孫の脚: 短く太い 4 対。先に曲がった 4 本の爪。立つと前の 1 対は腕、間の 2 対はおなかにたたむ
+  function emitBearLegs(I, c, limbMat, limbCol, tr) {
+    const len = c.len, pp = c.pp, up = pp.pitch > .6;
+    for (const Lg of c.legs) {
+      const role = legRole(c, Lg), g = bodyPoint(c, Lg.gt), ga = Math.cos(g.a), gs = Math.sin(g.a);
+      const lat = [-gs * Lg.side, ga * Lg.side], fw = [ga, gs];
+      const A = [g.x + lat[0] * g.r * .62, g.y + lat[1] * g.r * .62, Math.max(3, g.z - g.r * g.fl * .25)];
+      const jump = Lg.pair === 3 && tr.jet ? 1.2 : 1;
+      let L1 = len * .072 * jump, L2 = L1, F, hint;
+      if (role === 'arm') {
+        const sw = Math.sin(c.walk * 2 + (Lg.side > 0 ? 0 : Math.PI)) * .2;
+        F = [A[0] + fw[0] * len * (.085 + sw * .04) + lat[0] * len * .03, A[1] + fw[1] * len * (.085 + sw * .04) + lat[1] * len * .03, Math.max(4, A[2] - len * .03)];
+        hint = [-fw[0] * .5 + lat[0] * .7, -fw[1] * .5 + lat[1] * .7, -.1];
+      } else if (role === 'tuck') {
+        F = [A[0] + fw[0] * len * .035 + lat[0] * len * .012, A[1] + fw[1] * len * .035 + lat[1] * len * .012, Math.max(3, A[2] - len * .05)];
+        hint = [lat[0], lat[1], .5];
+      } else {
+        if (up) L1 = L2 = Math.max(len * .072, A[2] * .6) * jump;
+        F = Lg.foot ? Lg.foot.slice() : [Lg.rest[0], Lg.rest[1], 0];
+        hint = up ? [fw[0] + lat[0] * .5, fw[1] + lat[1] * .5, .25] : [lat[0] * .9, lat[1] * .9, .8];
+      }
+      const r1 = len * .056 * jump, r2 = len * .049 * jump, r3 = len * .042;
+      F[2] = Math.max(F[2], r3 * .5);
+      const [K, F2] = ik(A, F, L1, L2, hint);
+      capsule(I, A, K, r1, r2, .9, limbMat, limbCol, c.seed, 0, 1);
+      capsule(I, K, F2, r2, r3, .9, limbMat, limbCol, c.seed, 1, 2);
+      const dir = role === 'arm' || up ? c.a : g.a + Lg.side * [.9, 1.3, 1.7, 2.3][Lg.pair] * .55;   // 後ろの対ほど外・後ろを向く
+      const pz = Math.max(F2[2] * .5 + 1.5, 1.5);
+      I.push(F2[0], F2[1], pz - r3 * .3, .55, r3 * 1.15, r3 * 1.05, dir, limbMat, limbCol, 0, c.seed, 0, 2.5, r3);
+      for (let k = 0; k < 4; k++) {   // 曲がった爪(付け根は太く、先は細く下へ曲がる)
+        const d = dir + (k - 1.5) * .36;
+        for (let q = 0; q <= 4; q++) { const u = q / 4, rr = len * (.008 - .005 * u); I.push(F2[0] + Math.cos(d) * (r3 * .8 + u * len * .028), F2[1] + Math.sin(d) * (r3 * .8 + u * len * .028), Math.max(.8, pz + 1 - u * u * 3.5), .8, rr, rr, d, 13, [.22, .17, .11], 0, c.seed); }
+      }
+    }
+  }
+
+  /* ---------- スライム(アメーバの子孫): 脚はなく、ゼリーの体が流れるように進む ----------
+     体のふちを 12 個の点で表し、ばねで追わせる。進むと前へのび、ときどき仮足を出す。
+     ゼリーそのものは「場」として別に描き(c.field)、中の核や目や食べた物は、透けて見えるように普通に描く */
+  function mkSlime(x, y, a, tr, scale = 1) {
+    const len = 185 * scale * (1 + .04 * (tr.flag || 0)), R = len * .3;
+    const c = { kind: 'slime', S: { len, hind: .5, slime: true }, lin: LINEAGE[tr.species] || LINEAGE.amoeba, tr, x, y, a, v: 0, len, R, nodes: [], legs: [], pose: 'sprawl', pp: Object.assign({}, POSES.sprawl), t: Math.random() * 10, seed: Math.random() * 100, walk: 0, scale, ring: [], pods: [], trail: [], field: [] };
+    for (let k = 0; k < 12; k++) c.ring.push({ e: R, ve: 0 });
+    for (let i = 0; i < 8; i++) c.nodes.push({ x, y });
+    for (let i = 0; i < 7; i++) c.trail.push({ x, y });
+    const rnd = rng(Math.floor(c.seed * 977));
+    c.bits = Array.from({ length: 9 }, () => ({ a: rnd() * 6.3, d: .18 + rnd() * .45, s: (rnd() - .5) * .5, r: .045 + rnd() * .05, k: rnd() }));
+    resetSlime(c);
+    return c;
+  }
+  function resetSlime(c) {
+    for (const r of c.ring) { r.e = c.R; r.ve = 0; }
+    c.pods = []; c.nuc = { x: c.x, y: c.y };
+    c.trail.forEach((p, i) => { p.x = c.x - Math.cos(c.a) * c.R * .32 * i; p.y = c.y - Math.sin(c.a) * c.R * .32 * i; });
+    slimeNodes(c);
+  }
+  const ringAt = (c, th) => { const n = c.ring.length, f = (((th / (2 * Math.PI)) % 1) + 1) % 1 * n, i = Math.floor(f) % n, k = f - Math.floor(f); return c.ring[i].e * (1 - k) + c.ring[(i + 1) % n].e * k; };
+  function slimeNodes(c) { const ca = Math.cos(c.a), sa = Math.sin(c.a); for (let i = 0; i < 8; i++) { const f = (1 - i / 7 * 2) * c.R * .85; c.nodes[i].x = c.x + ca * f; c.nodes[i].y = c.y + sa * f; } }
+  function tickSlime(c, dt) {
+    c.t += dt; c.walk += Math.abs(c.v) * dt / c.len * 6;
+    const mv = Math.min(1, Math.abs(c.v) / 120), R = c.R, n = c.ring.length;
+    if (Math.random() < dt * (mv > .2 ? 2.2 : .7)) c.pods.push({ a: c.a + (Math.random() - .5) * (mv > .2 ? 1.5 : 6.3), t: 0, life: .7 + Math.random() * .8, s: .18 + Math.random() * .28 });
+    for (const p of c.pods) p.t += dt;
+    c.pods = c.pods.filter(p => p.t < p.life);
+    for (let k = 0; k < n; k++) {
+      const th = k / n * 2 * Math.PI, rg = c.ring[k], ca = Math.cos(th - c.a);
+      let tgt = R * (1 + .30 * mv * Math.max(0, ca) - .14 * mv * Math.max(0, -ca) - .07 * mv * (1 - Math.abs(ca)) + .05 * Math.sin(c.t * 2.1 + k * 1.9));
+      for (const p of c.pods) { const d = Math.atan2(Math.sin(th - p.a), Math.cos(th - p.a)); tgt += R * p.s * Math.sin(Math.PI * p.t / p.life) * Math.exp(-d * d / .16); }
+      rg.ve += ((tgt - rg.e) * 60 - rg.ve * 6) * dt; rg.e += rg.ve * dt;
+    }
+    const k3 = Math.min(1, dt * 3);
+    c.nuc.x += (c.x - Math.cos(c.a) * R * .15 - c.nuc.x) * k3; c.nuc.y += (c.y - Math.sin(c.a) * R * .15 - c.nuc.y) * k3;
+    c.trail[0].x = c.x; c.trail[0].y = c.y;
+    for (let i = 1; i < c.trail.length; i++) { const p = c.trail[i], q = c.trail[i - 1], d = Math.hypot(p.x - q.x, p.y - q.y), gap = R * .32; if (d > gap) { p.x = q.x + (p.x - q.x) / d * gap; p.y = q.y + (p.y - q.y) / d * gap; } }
+    slimeNodes(c);
+  }
+  function emitSlime(I, c) {
+    const R = c.R, len = c.len, tr = c.tr || {}, F = c.field = [], n = c.ring.length, ca = Math.cos(c.a), sa = Math.sin(c.a);
+    F.push([c.x, c.y, R * 1.05, 1.5]);
+    for (let k = 0; k < n; k++) { const th = k / n * 2 * Math.PI, e = c.ring[k].e; F.push([c.x + Math.cos(th) * e * .58, c.y + Math.sin(th) * e * .58, R * .36 + e * .14, .6]); }
+    if (tr.flag) for (let i = 1; i < c.trail.length; i++) { const p = c.trail[i], k = 1 - i / c.trail.length; F.push([p.x, p.y, R * (.3 + .25 * k) * (.8 + .2 * tr.flag), .25 + .55 * k]); }   // フラジェラ: ゼリーの尾がたなびく
+    if (tr.spike) { const m = 6 + tr.spike * 4; for (let j = 0; j < m; j++) { const th = j / m * 2 * Math.PI + c.seed, e = ringAt(c, th) + R * .12; F.push([c.x + Math.cos(th) * e, c.y + Math.sin(th) * e, R * (.08 + .025 * tr.spike), .9]); } }   // スパイク: ふちのとげ
+    for (const [x, y, r] of F) I.push(x, y, 0, .32, r * .6, r * .6, 0, 60, [.5, .5, .5], 0, c.seed);   // 影だけを落とす形(画面には描かない)。透けるゼリーなので、影は小さく薄く
+    // 中に透けて見えるもの: 核、食べた物の粒、目、口
+    I.push(c.nuc.x, c.nuc.y, 2, .7, R * .24, R * .2, c.a, 16, [.36, .26, .44], 0, c.seed);
+    I.push(c.nuc.x + ca * R * .05, c.nuc.y + sa * R * .05, 3.6, .7, R * .085, R * .075, c.a, 16, [.22, .14, .28], 0, c.seed);
+    for (const b of c.bits) { const a = b.a + c.t * b.s, d = b.d * R; I.push(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 1.5, .8, R * b.r, R * b.r, a, 16, b.k > .5 ? [.74, .66, .44] : [.52, .62, .38], 0, c.seed); }
+    const eyeK = .75 + .15 * (tr.eye || 0);
+    if ((tr.eye || 0) > 0) for (const sd of [1, -1]) {   // 白目の大きな目と、黒い瞳(進む向きを見る)
+      const ex = c.x + ca * R * .46 - sa * R * .27 * sd, ey = c.y + sa * R * .46 + ca * R * .27 * sd, er = len * .058 * eyeK;
+      I.push(ex, ey, 7, 1, er, er, c.a, 12, [.95, .94, .90], 0, c.seed);
+      I.push(ex + ca * er * .35, ey + sa * er * .35, 7 + er * .9, .4, er * .5, er * .5, c.a, 12, [.03, .03, .04], 0, c.seed);
+    }
+    const front = ringAt(c, c.a), mx = c.x + ca * front * .78, my = c.y + sa * front * .78;
+    if (tr.mouth === 'stylet') for (const sd of [1, -1]) I.push(mx - sa * R * .1 * sd, my + ca * R * .1 * sd, 2.5, .8, R * .09, R * .032, c.a - sd * .25, 13, [.86, .82, .70], 0, c.seed);
+    else if (tr.mouth === 'pump') for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; I.push(mx + Math.cos(a) * R * .13, my + Math.sin(a) * R * .13, 2.5, .8, R * .045, R * .045, a, 16, [.66, .40, .42], 0, c.seed); }
+    else if (tr.mouth === 'filter') for (let k = -4; k <= 4; k++) { const a = c.a + k * .2; I.push(c.x + Math.cos(a) * front * .82, c.y + Math.sin(a) * front * .82, 2, .7, R * .03, R * .03, a, 13, [.76, .72, .58], 0, c.seed); }
+    if (tr.poison) { const r2 = rng(Math.floor(c.seed * 331)); for (let k = 0; k < 5 * tr.poison; k++) { const a = r2() * 6.3, d = (.25 + r2() * .55) * R; I.push(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 3, .6, R * .06, R * .06, a, 15, tr.poison > 1 ? [.82, .32, .06] : [.88, .66, .12], 0, c.seed); } }
+    if (tr.electric) for (let k = 0; k < 3 * tr.electric; k++) { const a = k * 2.1 + c.t * (1.2 + k * .3), d = (.3 + .25 * Math.sin(c.t * 2 + k)) * R; I.push(c.x + Math.cos(a) * d, c.y + Math.sin(a) * d, 3, .5, R * .07, R * .035, a, 14, [.55, .72, .82], 0, c.seed + k); }
+    c.mouth = { x: c.x + ca * front * .9, y: c.y + sa * front * .9, z: 2 };
+    c.center = { x: c.x, y: c.y };
+  }
+  // 細胞ステージの生き物から、体のつくりを決める
+  const PLAN = { tardi: 'bear', amoeba: 'slime' };
+  function mkCreature(tr, x, y, a, pose, scale = 1) { const k = PLAN[tr.species] || 'amph'; return k === 'slime' ? mkSlime(x, y, a, tr, scale) : mkTetra(k, x, y, a, pose, tr, scale); }
 
   /* ---------- 小さな甲虫と、甲羅のある草食 ---------- */
   function emitBeetle(I, b) {
@@ -389,5 +519,5 @@ const CRW = (() => {
     capsule(I, T(-58, 0, 10), T(-76, 0, 4), 7 * sc, 3 * sc, .9, 31, skin, g.seed);
   }
 
-  return { TILE, MARGIN, HOME, shoreF, depthAt, fbm, rng, Inst, genTile, mkTetra, followChain, updateLegs, emitTetra, emitBeetle, emitGrazer, bodyPoint, POSES, SPECIES, LINEAGE };
+  return { TILE, MARGIN, HOME, shoreF, depthAt, fbm, rng, Inst, genTile, mkTetra, mkCreature, mkSlime, tickSlime, resetSlime, emitSlime, followChain, updateLegs, emitTetra, emitBeetle, emitGrazer, bodyPoint, POSES, SPECIES, LINEAGE };
 })();

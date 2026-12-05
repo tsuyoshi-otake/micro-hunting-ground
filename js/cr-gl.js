@@ -181,6 +181,7 @@ uniform int uBake; uniform float uTime;
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 void main() {
   // 水面より下にある物は、水面の波で屈折して輪郭がゆらぐ(毎フレーム描く生き物だけ)
+  if (v1.w > 59.5 && v1.w < 60.5) discard;   // スライムの影だけを落とす形
   vec3 wv = vec3(0.); vec2 vd = vD;
   if (uBake == 0 && v0.z < 2.) { wv = waveG(vW, uTime); vd -= wv.xy * clamp(-v0.z, 0., 30.) * 1.5 * clamp(-v0.z / 3., 0., 1.); }
   float ca = cos(v1.z), sa = sin(v1.z);
@@ -209,13 +210,14 @@ void main() {
     else if (vv < 1.5) { alb *= 1. - smoothstep(.45, .7, fbm(P / 14. + v3.x, 3)) * .32; bandK = .4; }                    // ワムシ: やわらかなむら
     else if (vv < 2.5) { if (h21(P * .7 + 3.) > .84) alb *= .55; if (h21(P * .7 + 9.) > .9) alb *= 1.25; bandK = .5; }    // ゾウリムシ: 細かい斑点
     else if (vv < 3.5) { alb *= 1. - smoothstep(.5, .85, sin(P.x / 24. + v3.x)) * .5 * (1. - smoothstep(.75, 1., lat)); } // ディディニウム: 横縞
-    else { alb *= 1. - smoothstep(.55, .25, wor(P / 34. + v3.x).x) * .38; bandK = .3; }                                  // アメーバ: 大きなにじみ
+    else if (vv < 4.5) { alb *= 1. - smoothstep(.55, .25, wor(P / 34. + v3.x).x) * .38; bandK = .3; }                    // アメーバ: 大きなにじみ
+    else { alb *= .88 + .2 * vn(P / 2.6 + v3.x) + .08 * fbm(P / 20., 2); bandK = .25; sss = .85; }                       // クマムシの子孫: 細かな粒の、透けるような外皮(うろこはない)
     float band = smoothstep(.5, .66, lat) * smoothstep(.98, .8, lat);
     alb = mix(alb, vec3(.58, .50, .28), band * (1. - v3.z) * bandK);
     if (h21(P * 1.1 + 5.) > .93) alb += .1;
     alb *= 1. + v3.z * .08;
     float mouth = v3.z * smoothstep(.8, .9, lat) * smoothstep(1., .93, lat); alb *= 1. - mouth * .5;
-    gloss = .62; sss = .5; bumpK = 1.;
+    gloss = .62; sss = max(sss, .5); bumpK = vv > 4.5 ? .3 : 1.;
   } else if (mat < 11.5) {                   // 脚
     wetS = clamp((mat - 11.) * 4., 0., 1.);
     alb *= .9 + .25 * fbm(P / 8., 2);
@@ -474,10 +476,22 @@ void main() {
   o = vec4(vec3(.5 * clamp(m, .5, 1.9)), 1.);
 }`;
 
+  /* --- スライムのゼリー: 丸いぼかしを足し合わせた「場」を、画面の半分の細かさで描く。仕上げで、場がしきい値を超えた所をゼリーにする --- */
+  const SLF_VS = `#version 300 es
+in vec2 aC; in vec4 p0; uniform vec4 uView; out vec2 vL; flat out float vW;
+void main() { vec2 w = p0.xy + aC * p0.z * 1.8; vL = aC * 1.8; vW = p0.w;
+  gl_Position = vec4((w.x - uView.x) * uView.z - 1., -((w.y - uView.y) * uView.w - 1.), 0, 1); }`;
+  const SLF_FS = `#version 300 es
+precision highp float;
+in vec2 vL; flat in float vW; out vec4 o;
+void main() { float d2 = dot(vL, vL); o = vec4(vW * exp(-d2 * 2.), 0., 0., 1.); }`;
+
   /* --- 仕上げ: 明部を丸め、にじみ、周辺の色ずれと減光、粒状感 --- */
   const POST_FS = `#version 300 es
 precision highp float;
 in vec2 vUV; uniform sampler2D uS; uniform vec2 uR; uniform float uTime, uSS; out vec4 o;
+uniform sampler2D uSl; uniform float uSlOn; uniform vec3 uSlCol; uniform vec2 uSlPx;
+const vec3 SUN = normalize(vec3(-.52, -.62, .58));
 float hh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 tone(vec3 c) { c = 1. - exp(-c * 1.25); c = pow(c, vec3(.92)); c = clamp((c - .5) * 1.07 + .5, 0., 1.); return c; }
 vec3 smp(vec2 uv) {
@@ -485,12 +499,34 @@ vec3 smp(vec2 uv) {
   if (uSS > 1.01) return (texture(uS, uv + px * vec2(-.25, -.25)).rgb + texture(uS, uv + px * vec2(.25, -.25)).rgb + texture(uS, uv + px * vec2(-.25, .25)).rgb + texture(uS, uv + px * vec2(.25, .25)).rgb) * .5;
   return texture(uS, uv).rgb * 2.;
 }
+// スライム: 場の傾きから面の向きを出し、下の景色をレンズのようにゆがめて透かし、厚いほど色を吸わせ、つやと縁の光を足す
+vec3 smpS(vec2 uv) {
+  vec3 c = smp(uv);
+  if (uSlOn < .5) return c;
+  float F = texture(uSl, uv).r;
+  if (F < .12) return c;
+  float fx = texture(uSl, uv + vec2(uSlPx.x, 0.)).r - texture(uSl, uv - vec2(uSlPx.x, 0.)).r;
+  float fy = texture(uSl, uv + vec2(0., uSlPx.y)).r - texture(uSl, uv - vec2(0., uSlPx.y)).r;
+  const float TH = .3;
+  float m = smoothstep(TH - .015, TH + .02, F), th = clamp((F - TH) * 1.5, 0., 1.);
+  float gk = 5. * exp(-max(F - TH, 0.) * 2.4);                      // 中ほど平らに、ふちほど急に(盛り上がったゼリーの形)
+  vec3 n = normalize(vec3(-fx * gk, fy * gk, 1.));                  // 画面の上は、世界の -y
+  vec3 bg = smp(uv + vec2(fx, fy) * (.04 + .05 * th));              // ふちほど強く曲がる(中央へ寄せて読むので、拡大して見える)
+  vec3 thru = bg * mix(vec3(1.), uSlCol * 1.5, .2 + .45 * th) * (1. - .08 * th);
+  float dif = max(dot(n, SUN), 0.);
+  vec3 Rv = reflect(vec3(0., 0., -1.), n); float rs = max(dot(Rv, SUN), 0.);
+  float spec = pow(rs, 8.) * .12 + pow(rs, 40.) * .5 + pow(rs, 380.) * 3.5;   // 大きくやわらかな照りと、小さく鋭い照り
+  float fres = pow(1. - n.z, 1.4);
+  vec3 jel = thru + uSlCol * (.10 + .22 * dif) * (.6 + .4 * th) + uSlCol * .12 * th + vec3(1., .98, .95) * spec + uSlCol * fres * .55 + vec3(.9, .95, 1.) * fres * .2;   // 中で散った光で、ほんのり明るい
+  jel *= 1. - .22 * smoothstep(.05, .5, 1. - n.z) * (1. - th);    // ふちの、厚みが急に変わる所は少し暗い
+  return mix(c, jel, m);
+}
 void main() {
   vec2 c = vUV - .5;
   vec3 col;
-  col.r = tone(smp(.5 + c * (1. - .0012))).r;
-  col.gb = tone(smp(vUV)).gb;
-  col.b = tone(smp(.5 + c * (1. + .0012))).b;
+  col.r = tone(smpS(.5 + c * (1. - .0012))).r;
+  col.gb = tone(smpS(vUV)).gb;
+  col.b = tone(smpS(.5 + c * (1. + .0012))).b;
   vec3 glow = vec3(0.);
   for (int k = 0; k < 8; k++) { float a = float(k) * .785 + .3; vec2 d = vec2(cos(a), sin(a)) / uR;
     glow += max(tone(texture(uS, vUV + d * 7. * uSS).rgb * 2.) - .78, 0.); }
@@ -539,6 +575,7 @@ void main() {
         tile: compile(TILE_VS, TILE_FS, ['aC']),
         print: compile(PRINT_VS, PRINT_FS, ['aC', 'p0', 'p1']),
         rip: compile(RIP_VS, RIP_FS, ['aC', 'p0', 'p1']),
+        slf: compile(SLF_VS, SLF_FS, ['aC', 'p0']),
         post: compile(QUAD_VS, POST_FS, ['aC']),
       };
       return { gl, P, tex, fbo, depthRb };

@@ -4,7 +4,8 @@ const CR = (() => {
   const W = CRW, TILE = W.TILE, M = W.MARGIN;
   let R = null, ok = null, cam = { x: 0, y: 0 }, zoom = 1, T = 0;
   const S = { player: null, preds: [], beetles: [], herds: new Map(), berries: new Map(), kin: [], prints: [], ripples: [], carcasses: [], scavCd: 0, hp: 6, dna: 0, inv: 0, dead: 0, deaths: 0, hints: {}, abCd: 0, hideT: 0, dashT: 0, dashCd: 0, popT: 0 };
-  const poseName = p => p === 'sprawl' ? tt('cr.pose.sprawl') : p === 'balance' ? tt('cr.pose.balance') : tt('cr.pose.upright');
+  const poseName = (p, c) => p === 'sprawl' ? (c && c.kind === 'bear' ? tt('cr.pose.eight') : tt('cr.pose.sprawl')) : p === 'balance' ? (c && c.kind === 'bear' ? tt('cr.pose.front') : tt('cr.pose.balance')) : tt('cr.pose.upright');
+  const emitterOf = c => c.kind === 'slime' ? W.emitSlime : W.emitTetra;
   const abName = d => d === 'carn' ? tt('cr.ab.roar') : d === 'herb' ? tt('cr.ab.hide') : tt('cr.ab.call');
   const abDesc = d => d === 'carn' ? tt('cr.ab.roar.d') : d === 'herb' ? tt('cr.ab.hide.d') : tt('cr.ab.call.d');
   const startDesc = d => d === 'carn' ? tt('cr.start.carn') : d === 'herb' ? tt('cr.start.herb') : tt('cr.start.omni');
@@ -33,6 +34,12 @@ const CR = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.ripBuf);
     for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+    R.slBuf = gl.createBuffer(); R.slArr = new Float32Array(160 * 4);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.slBuf); gl.bufferData(gl.ARRAY_BUFFER, R.slArr.byteLength, gl.DYNAMIC_DRAW);
+    R.vaoSl = gl.createVertexArray(); gl.bindVertexArray(R.vaoSl);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.slBuf); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(1, 1);
+    R.hf = !!gl.getExtension('EXT_color_buffer_float');   // あれば、スライムの場を半精度の小数で持つ(なめらかな丸みになる)
     R.vaoQuad = gl.createVertexArray(); gl.bindVertexArray(R.vaoQuad);
     gl.bindBuffer(gl.ARRAY_BUFFER, R.quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
@@ -100,7 +107,7 @@ const CR = (() => {
     for (let i = n0; i < n1; i++) { const o = i * 16, d = depthBil(a[o], a[o + 1]); if (d > 0) a[o + 2] -= Math.min(d, cap); }
   }
   const nearWater = (c, r) => W.shoreF(c.x, c.y) < r;
-  const capOf = c => c.len * .08;   // 体の背が少し出るくらいまで沈む
+  const capOf = c => c.kind === 'slime' ? 1.5 : c.len * .08;   // 体の背が少し出るくらいまで沈む(スライムは水に浮く)
   /* 区画を 1 枚焼く: 小物の影 → 地面 → 小物 */
   function bakeTile(tx, ty) {
     const gl = R.gl, P = R.P, ox = tx * TILE - M, oy = ty * TILE - M, sz = R.shSize, sox = ox - R.SHM, soy = oy - R.SHM;
@@ -149,6 +156,14 @@ const CR = (() => {
     R.dsw = Math.min(2048, Math.round(sw * .6)); R.dsh = Math.min(2048, Math.round(sh * .6));
     if (R.dshTex) { gl.deleteTexture(R.dshTex); gl.deleteFramebuffer(R.dshFbo); }
     R.dshTex = R.tex(R.dsw + 2, R.dsh + 2, gl.NEAREST); R.dshFbo = R.fbo([R.dshTex]);
+    if (R.slTex) { gl.deleteTexture(R.slTex); gl.deleteFramebuffer(R.slFbo); }
+    R.slw = Math.max(1, Math.round(sw / 2)); R.slh = Math.max(1, Math.round(sh / 2));
+    R.slTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, R.slTex);
+    if (R.hf) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, R.slw, R.slh, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, R.slw, R.slh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    R.slFbo = R.fbo([R.slTex]);
+    if (R.hf && gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { R.hf = false; R.sw = 0; }
   }
 
   /* ---------- 1 フレームを描く ---------- */
@@ -168,8 +183,8 @@ const CR = (() => {
     const emit = (c, fn, cap) => { const n0 = D.n; fn(D, c); if (nearWater(c, (c.len || 60) + 60)) sinkRange(n0, D.n, cap); };
     for (const b of S.beetles) if (!b.gone && near(b, 300)) emit(b, W.emitBeetle, 3 * b.sc);
     for (const p of S.preds) if (near(p, 700)) emit(p, W.emitTetra, capOf(p));
-    for (const k of S.kin) emit(k, W.emitTetra, capOf(k));
-    if (S.player && !(S.dead > 0)) emit(S.player, W.emitTetra, capOf(S.player));
+    for (const k of S.kin) emit(k, emitterOf(k), capOf(k));
+    if (S.player && !(S.dead > 0)) emit(S.player, emitterOf(S.player), capOf(S.player));
     // 水面に浮かぶ落ち葉と浮き草: ゆっくり流れ、少し回る
     for (let ty = Math.floor((vy - 60) / TILE); ty <= Math.floor((vy + hh * 2 + 60) / TILE); ty++) for (let tx = Math.floor((vx - 60) / TILE); tx <= Math.floor((vx + hw * 2 + 60) / TILE); tx++) {
       const g = R.gen.get(tx + ',' + ty); if (!g || !g.floats) continue;
@@ -256,10 +271,30 @@ const CR = (() => {
       }
     }
     gl.disable(gl.DEPTH_TEST);
-    // 7. 仕上げ
+    // 7. スライムのゼリー(場)
+    let nSl = 0;
+    for (const c of [S.player, ...S.kin]) if (c && c.kind === 'slime' && c.field && !(c === S.player && S.dead > 0)) for (const f of c.field) { if (nSl >= 160) break; R.slArr.set(f, nSl * 4); nSl++; }
+    if (nSl) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, R.slFbo); gl.viewport(0, 0, R.slw, R.slh);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      gl.bindBuffer(gl.ARRAY_BUFFER, R.slBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, R.slArr, 0, nSl * 4);
+      gl.useProgram(P.slf.p); gl.uniform4f(P.slf.u.uView, vx, vy, 1 / hw, 1 / hh);
+      gl.bindVertexArray(R.vaoSl); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nSl);
+      gl.disable(gl.BLEND);
+    }
+    // 8. 仕上げ
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch);
     gl.useProgram(P.post.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.sceneTex);
-    gl.uniform1i(P.post.u.uS, 0); gl.uniform2f(P.post.u.uR, R.sw, R.sh); gl.uniform1f(P.post.u.uTime, T); gl.uniform1f(P.post.u.uSS, R.SS);
+    gl.uniform1i(P.post.u.uS, 0);
+    gl.uniform1f(P.post.u.uSlOn, nSl ? 1 : 0);
+    if (nSl) {
+      const p = S.player, base = [.58, .46, .78], hideK = Math.min(1, p.hide || 0), sand = [.66, .58, .44];
+      const sc = base.map((v, i) => v + (sand[i] - v) * hideK * .8); sc[0] += (p.hurt || 0) * .3;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, R.slTex); gl.uniform1i(P.post.u.uSl, 1);
+      gl.uniform3fv(P.post.u.uSlCol, sc); gl.uniform2f(P.post.u.uSlPx, 1 / R.slw, 1 / R.slh);
+      gl.activeTexture(gl.TEXTURE0);
+    } gl.uniform2f(P.post.u.uR, R.sw, R.sh); gl.uniform1f(P.post.u.uTime, T); gl.uniform1f(P.post.u.uSS, R.SS);
     gl.bindVertexArray(R.vaoQuad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
   }
@@ -346,7 +381,7 @@ const CR = (() => {
         const d = Math.hypot(wx - p.x, wy - p.y); want = Math.atan2(wy - p.y, wx - p.x); thr = Math.max(0, Math.min(1, (d - 12) / 70));
       }
       const depth = W.depthAt(p.x, p.y), water = depth > 3 ? Math.min(1.05, .6 + .15 * (tr.flag || 0)) : 1;
-      let vmax = SPEED[p.pose] * water * S.speedK;
+      let vmax = (p.kind === 'slime' ? 118 : SPEED[p.pose]) * water * S.speedK;
       if (S.dashT > 0) { vmax *= 2.3; thr = 1; }
       const turn = (p.pp.biped > .5 ? 4.6 : 3.4) * (tr.cilia ? 1.35 : 1), diff = angd(p.a, want);
       if (thr > 0) p.a += Math.max(-turn * dt, Math.min(turn * dt, diff));
@@ -360,8 +395,8 @@ const CR = (() => {
     // 食べる(食性で食べられる物が決まる)
     const diet = tr.diet;
     if (!(S.dead > 0) && p.mouth) {
-      if (diet !== 'carn') for (const list of S.berries.values()) for (const b of list) if (!b.gone && Math.abs(b.x - p.mouth.x) < 14 && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 11) { b.gone = true; b.t = 30; eat(1, 5); }
-      if (diet !== 'herb') for (const b of S.beetles) if (!b.gone && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 22 * b.sc) { b.gone = true; b.t = 7; eat(2, 14); }
+      if (diet !== 'carn') for (const list of S.berries.values()) for (const b of list) if (!b.gone && Math.abs(b.x - p.mouth.x) < 22 && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < (p.kind === 'slime' ? 20 : 11)) { b.gone = true; b.t = 30; eat(1, 5); }
+      if (diet !== 'herb') for (const b of S.beetles) if (!b.gone && Math.hypot(b.x - p.mouth.x, b.y - p.mouth.y) < 22 * b.sc + (p.kind === 'slime' ? 10 : 0)) { b.gone = true; b.t = 7; eat(2, 14); }
     }
     for (const list of S.berries.values()) for (const b of list) if (b.gone) { b.t -= dt; if (b.t <= 0) b.gone = false; }
     // 甲虫: うろつき、近づかれると逃げる
@@ -519,13 +554,14 @@ const CR = (() => {
     if (dC > .8) {
       c.wakeT = (c.wakeT || 0) - dt;
       if (c.wakeT <= 0) {
-        const mv = Math.abs(c.v) > 15, h = c.nodes[0], k = c.nodes[2 + (Math.random() * 10 | 0)];
+        const mv = Math.abs(c.v) > 15, h = c.nodes[0], k = c.nodes[1 + (Math.random() * Math.min(10, c.nodes.length - 2) | 0)];
         if (mv) { ripple(h.x + Math.cos(c.a) * 6, h.y + Math.sin(c.a) * 6, c.len / 220, .9, 1.7); ripple(k.x, k.y, c.len / 330, .6, 1.4); c.wakeT = .11; }
         else { ripple(k.x, k.y, c.len / 400, .45, 1.8); c.wakeT = .9 + Math.random(); }
       }
     }
     c.t += dt; c.walk += c.v * dt / c.len * 6;
-    const tp = W.POSES[c.pose], k = 1 - Math.exp(-dt * 3);
+    if (c.kind === 'slime') { W.tickSlime(c, dt); return; }
+    const tp = (c.S.poses || W.POSES)[c.pose], k = 1 - Math.exp(-dt * 3);
     for (const key in tp) c.pp[key] += (tp[key] - c.pp[key]) * k;
     W.followChain(c); W.updateLegs(c, dt, onStep);
   }
@@ -551,10 +587,12 @@ const CR = (() => {
   function placePlayer(x, y, a) {
     const p = S.player;
     p.x = x; p.y = y; p.a = a; p.v = 0; p.kx = p.ky = 0;
-    const gap = p.len / (p.nodes.length - 1);
-    p.nodes.forEach((n, i) => { n.x = x - Math.cos(a) * i * gap; n.y = y - Math.sin(a) * i * gap; });
-    p.legs.forEach(L => { L.foot = null; L.stepping = false; });
-    W.followChain(p);
+    if (p.kind !== 'slime') {
+      const gap = p.len / (p.nodes.length - 1);
+      p.nodes.forEach((n, i) => { n.x = x - Math.cos(a) * i * gap; n.y = y - Math.sin(a) * i * gap; });
+      p.legs.forEach(L => { L.foot = null; L.stepping = false; });
+    }
+    if (p.kind === 'slime') W.resetSlime(p); else W.followChain(p);
   }
   function respawn() {
     placePlayer(W.HOME.x + 70, W.HOME.y + 10, -.5);
@@ -578,7 +616,7 @@ const CR = (() => {
     } else if (d === 'herb') {
       S.hideT = 7; SFX.play('call'); ring(c.x, c.y, 200, 'rgba(210,190,150,.9)'); S.abCd = 14;
     } else {
-      for (const off of [.5, -.5]) { const k = W.mkTetra('amph', p.x - Math.cos(p.a + off) * 220, p.y - Math.sin(p.a + off) * 220, p.a, 'sprawl', S.tr, .62); k.off = off; k.life = 10; W.followChain(k); S.kin.push(k); }
+      for (const off of [.5, -.5]) { const k = W.mkCreature(S.tr, p.x - Math.cos(p.a + off) * 220, p.y - Math.sin(p.a + off) * 220, p.a, 'sprawl', .62); k.off = off; k.life = 10; if (k.kind !== 'slime') W.followChain(k); S.kin.push(k); }
       SFX.play('call'); ring(c.x, c.y, 260, 'rgba(236,238,234,.9)'); S.abCd = 16;
     }
     if (!S.hints.ab) { S.hints.ab = 1; toast(abName(d), abDesc(d)); }
@@ -606,7 +644,8 @@ const CR = (() => {
     set('crcap', tt('cr.proto') + ' · ' + dietName(S.tr.diet));
     const tl = traitList(S.tr);
     set('crtraits', tl.length ? tt('cr.traits', { list: tl.join(tt('tip.sep')) }) : tt('cr.traits.none'));
-    set('bPose', tt('cr.pose') + ': ' + poseName(S.player.pose));
+    set('bPose', tt('cr.pose') + ': ' + poseName(S.player.pose, S.player));
+    const sl = S.player.kind === 'slime'; if (last.sl !== sl) { last.sl = sl; $('bPose').hidden = sl; }   // スライムに脚はないので、姿の切りかえはない
     set('bAbT', tt('cr.ab', { name: abName(S.tr.diet) }) + (S.abCd > 0 ? ' ' + Math.ceil(S.abCd) : ''));
     const dis = S.abCd > 0; if (last.abDis !== dis) { last.abDis = dis; $('bAb').disabled = dis; }
     const jet = !!S.tr.jet; if (last.jet !== jet) { last.jet = jet; $('bJump').hidden = !jet; }
@@ -619,8 +658,8 @@ const CR = (() => {
     const b = info.build || {};
     const tr = S.tr = { species: info.species || 'tardi', diet: info.diet || 'omni', mouth: b.mouth, spike: b.spike || 0, poison: b.poison || 0, electric: b.electric || 0, flag: b.flagella || 0, cilia: b.cilia || (PLAYABLE[info.species] && PLAYABLE[info.species].turn ? 1 : 0), jet: b.jet || 0, eye: b.eye || 0 };
     S.speedK = 1 + .07 * (Math.max(1, speedPts(b, tr.species)) - 1);
-    S.player = W.mkTetra('amph', W.HOME.x + 70, W.HOME.y + 10, -.5, S.player ? S.player.pose : 'sprawl', tr);
-    W.followChain(S.player);
+    S.player = W.mkCreature(tr, W.HOME.x + 70, W.HOME.y + 10, -.5, S.player && S.player.kind !== 'slime' ? S.player.pose : 'sprawl');
+    if (S.player.kind !== 'slime') W.followChain(S.player);
     S.kin = []; S.prints = []; S.ripples = []; S.carcasses = []; S.hp = 6; S.dna = 0; S.inv = 3; S.dead = 0; S.abCd = 0; S.hideT = 0; S.dashT = 0; S.hints = {};
     S.preds = []; S.beetles = []; S.herds.clear(); S.popT = 0;
     cam.x = S.player.x; cam.y = S.player.y; zoom = Math.max(.45, Math.min(1.4, Math.min(innerWidth, innerHeight) / 700));
@@ -629,11 +668,11 @@ const CR = (() => {
     show('title', false); show('result', false); show('pause', false); show('editor', false);
     for (const k in last) delete last[k];
     R.first = true;
-    toast(tt('cr.start'), startDesc(tr.diet));
+    toast(tt('cr.start'), startDesc(tr.diet) + ' ' + (S.player.kind === 'slime' ? tt('cr.start.slime') : tt('cr.start.pose')));
     return true;
   }
   function exit() { document.body.classList.remove('creature'); G.phase = 'cell'; }
-  function cyclePose() { const order = ['sprawl', 'balance', 'upright'], p = S.player; p.pose = order[(order.indexOf(p.pose) + 1) % 3]; hud(); }
+  function cyclePose() { const order = ['sprawl', 'balance', 'upright'], p = S.player; if (p.kind === 'slime') return; p.pose = order[(order.indexOf(p.pose) + 1) % 3]; hud(); }
   function frame(dt) {
     if (!ok) return;
     if (G.lite) R.lite = true;
