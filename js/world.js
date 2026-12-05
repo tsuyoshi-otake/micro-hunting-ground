@@ -17,6 +17,17 @@ const SP = {
 };
 for (const id in SP) SP[id].id = id;
 const NPC_IDS = Object.keys(SP).filter(i => i !== 'tardi');
+/* 自キャラに選べる生き物。最初の口、体力、生まれつきの速さ(移動パーツと合わせて上限5)と旋回、得意なこと。
+   len は体長(体の半径に対する倍率)、cyst は乾くと殻をつくる(原生生物)かどうか */
+const PLAYABLE_IDS = ['tardi', 'roti', 'para', 'didi', 'amoeba'];
+const PLAYABLE = {
+  tardi:  { mouth: 'stylet', diet: 'carn', hp: 6, speed: 1, turn: false, slow: 1,  reach: 1,    drain: 1,   len: 3.3, cyst: false },
+  roti:   { mouth: 'filter', diet: 'herb', hp: 5, speed: 1, turn: true,  slow: 1,  reach: 1.7,  drain: 1,   len: 2.5, cyst: false },
+  para:   { mouth: 'filter', diet: 'herb', hp: 4, speed: 2, turn: true,  slow: 1,  reach: 1.15, drain: 1,   len: 2.6, cyst: true },
+  didi:   { mouth: 'stylet', diet: 'carn', hp: 5, speed: 1, turn: true,  slow: 1,  reach: 1,    drain: 1.7, len: 2.1, cyst: true },
+  amoeba: { mouth: 'pump',   diet: 'omni', hp: 8, speed: 1, turn: false, slow: .8, reach: 1,    drain: 1.3, len: 2.2, cyst: true },
+};
+const startBuild = id => ({ mouth: PLAYABLE[id].mouth, eye: 2 });
 const CLASS_KEY = ['cls.0', 'cls.1', 'cls.2', 'cls.3'];
 const DIET_KEY = { herb: 'diet.herb', carn: 'diet.carn', omni: 'diet.omni' };
 const className = i => tt(CLASS_KEY[i]);
@@ -51,12 +62,16 @@ function mkCreature(id, x, y, o = {}) {
   c.inn = sp.chain === 'tardi' ? tardiInn() : makeInn(sp.inn || []);
   return c;
 }
+const MAX_BEND = { tardi: .3, nema: .55 };
 function updateChain(c) {
-  const sp = c.sp, n = c.nodes, gap = sp.gap * c.R;
+  const sp = c.sp, n = c.nodes, gap = sp.gap * c.R, bend = MAX_BEND[sp.chain] || .4;
   n[0].x = c.x + Math.cos(c.a) * sp.hOff * c.R; n[0].y = c.y + Math.sin(c.a) * sp.hOff * c.R;
+  // 節と節の角度を bend 以内に収める。急に向きを変えても体が折れ重ならない
+  let prev = c.a + Math.PI;
   for (let i = 1; i < n.length; i++) {
-    const dx = n[i].x - n[i - 1].x, dy = n[i].y - n[i - 1].y, d = hyp(dx, dy) || 1;
-    n[i].x = n[i - 1].x + dx / d * gap; n[i].y = n[i - 1].y + dy / d * gap;
+    let a = Math.atan2(n[i].y - n[i - 1].y, n[i].x - n[i - 1].x);
+    const d = angDiff(prev, a); if (Math.abs(d) > bend) a = prev + Math.sign(d) * bend;
+    n[i].x = n[i - 1].x + Math.cos(a) * gap; n[i].y = n[i - 1].y + Math.sin(a) * gap; prev = a;
   }
 }
 /* 口の位置 */

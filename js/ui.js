@@ -108,11 +108,12 @@ const UI = { last: {} };
 function setText(id, v) { if (UI.last[id] !== v) { UI.last[id] = v; $(id).textContent = v; } }
 function setHTML(id, v) { if (UI.last[id] !== v) { UI.last[id] = v; $(id).innerHTML = v; } }
 function initHud() {
-  let h = ''; for (let i = 0; i < MAX_HP; i++) h += '<i></i>'; $('hp').innerHTML = h;
   const tr = document.querySelector('#gauge .track'); for (let i = 1; i < STAGES.length; i++) { const t = document.createElement('div'); t.className = 'tick'; t.style.left = (i / STAGES.length * 100) + '%'; tr.appendChild(t); }
 }
 function hud() {
   const p = G.player; if (!p || G.mode === 'title') return;
+  if (UI.hpN !== p.maxHp) { UI.hpN = p.maxHp; $('hp').innerHTML = '<i></i>'.repeat(p.maxHp); UI.last.hp = -1; }
+  setText('pname', spName(G.species));
   const hp = Math.max(0, Math.ceil(p.hp - .001));
   if (UI.last.hp !== hp) { UI.last.hp = hp; [...$('hp').children].forEach((e, i) => e.classList.toggle('off', i >= hp)); }
   const prog = Math.min(1, (G.stage + Math.min(1, G.pts / STAGES[G.stage].need)) / STAGES.length);
@@ -151,11 +152,11 @@ const ED = { build: null, c: null };
 function openEditor() {
   G.mode = 'editor'; G.keys = {};
   ED.build = Object.assign({}, G.build);
-  ED.c = mkCreature('tardi', 0, 0, { R: 60, exact: true, build: ED.build, a: 0 });
+  ED.c = mkCreature(G.species, 0, 0, { R: 60, exact: true, build: ED.build, a: 0 }); ED.c.showParts = true;
   renderParts(); show('editor', true);
 }
 function renderParts() {
-  const b = ED.build, left = dnaTotal() - partCost(b), sp = speedPts(b), el = $('partlist');
+  const b = ED.build, left = dnaTotal() - partCost(b), sp = speedPts(b, G.species), el = $('partlist');
   let h = '';
   for (const g of GROUPS) {
     h += `<div class="grp"><h3>${esc(tt(GROUP_KEY[g], { max: SPEED_CAP }))}</h3>`;
@@ -197,19 +198,34 @@ function drawPreview(dt) {
   const k = pc.getContext('2d'), c = ED.c; c.build = ED.build;
   k.setTransform(1, 0, 0, 1, 0, 0); k.fillStyle = '#aab2ba'; k.fillRect(0, 0, w, h);
   c.t += dt; c.walk += dt * 1.6; c.a = Math.sin(c.t * .9) * .3; c.sucking = false; c.jab = Math.max(0, Math.sin(c.t * 1.5)) ** 8;
-  const R = Math.min(w / 5.6, h / 3.4); c.R = R; c.x = -Math.cos(c.a) * R * .1; c.y = 0; updateChain(c);
-  k.setTransform(1, 0, 0, 1, w / 2, h / 2); k.lineJoin = 'round';
-  drawTardi(c, k, d);
+  drawSpecimen(k, c, w, h, d);
 }
 
 /* ---------- タイトル・一時停止・結果 ---------- */
-document.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => startGame(b.dataset.diet)));
-function startGame(diet, keep) {
+document.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => startGame(b.dataset.sp)));
+/* 生き物を、キャンバスの中央に収まる大きさで描く(エディタの見本とタイトルのカード) */
+function drawSpecimen(k, c, w, h, d) {
+  const L = PLAYABLE[c.id].len, R = Math.min(w / (L * 1.45 + .9), h / 2.7); c.R = R;
+  if (c.nodes) { c.x = -Math.cos(c.a) * R * .1; c.y = 0; updateChain(c); } else { c.x = c.id === 'roti' ? R * .25 : 0; c.y = 0; }
+  k.setTransform(1, 0, 0, 1, w / 2, h / 2); k.lineJoin = 'round';
+  drawCreature(c, d, k, true);
+}
+function drawMinis() {
+  document.querySelectorAll('.choice canvas.mini').forEach(cv2 => {
+    const id = cv2.closest('.choice').dataset.sp, d = Math.min(devicePixelRatio || 1, 2), w = Math.round(cv2.clientWidth * d), h = Math.round(cv2.clientHeight * d);
+    if (!w || !h) return; cv2.width = w; cv2.height = h;
+    const k = cv2.getContext('2d'), c = mkCreature(id, 0, 0, { R: 10, exact: true, build: startBuild(id), a: 0 });
+    c.showParts = true; c.t = 1.3; c.fill = 1; c.walk = .6;
+    drawSpecimen(k, c, w, h, d);
+  });
+}
+const START_KEY = { carn: ['toast.start.carn', 'toast.start.carn.d'], herb: ['toast.start.herb', 'toast.start.herb.d'], omni: ['toast.start.omni', 'toast.start.omni.d'] };
+function startGame(species, keep) {
   SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {});
-  newGame(diet, keep); G.mode = 'play';
+  newGame(species, keep); G.mode = 'play';
   document.body.classList.add('playing'); show('title', false); show('result', false); show('pause', false); show('editor', false);
   UI.last = {};
-  if (!keep) toast(tt(diet === 'herb' ? 'toast.start.herb' : 'toast.start.carn'), tt(diet === 'herb' ? 'toast.start.herb.d' : 'toast.start.carn.d'));
+  if (!keep) { const [t1, t2] = START_KEY[PL().diet]; toast(tt(t1, { name: spName(G.species) }), tt(t2)); }
 }
 function togglePause() {
   if (G.mode === 'play') { G.mode = 'pause'; show('pause', true); $('bResume').focus(); }
@@ -217,7 +233,7 @@ function togglePause() {
 }
 function toTitle() {
   document.body.classList.remove('playing'); show('pause', false); show('result', false); show('editor', false); show('title', true);
-  newGame('carn'); G.mode = 'title';
+  newGame(G.species || 'tardi'); G.mode = 'title';
 }
 $('bPause').addEventListener('click', togglePause);
 $('bResume').addEventListener('click', togglePause);
@@ -229,7 +245,7 @@ $('bDash').addEventListener('click', tryDash);
 function finishGame() {
   G.mode = 'result'; releaseLatch();
   const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot;
-  G.res = { pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * 3.3 * UM_PER_UNIT / 10) * 10, gen: G.gen, kills: G.kills, deaths: G.deaths };
+  G.res = { pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * PL().len * UM_PER_UNIT / 10) * 10, species: G.species, cyst: PL().cyst, gen: G.gen, kills: G.kills, deaths: G.deaths };
   renderResult();
   show('result', true); SFX.play('grow'); $('bAgain').focus();
 }
@@ -239,8 +255,8 @@ const RESULT_KEY = { herb: 'res.h.herb', carn: 'res.h.carn', omni: 'res.h.omni' 
 function renderResult() {
   const r = G.res; if (!r) return;
   const p = Math.round(r.pr * 100), SPEED_MIN = 8;
-  $('rTitle').textContent = tt(RESULT_KEY[r.diet]);
-  $('rLead').textContent = tt('res.lead', { um: r.um });
+  $('rTitle').textContent = tt(RESULT_KEY[r.diet], { name: spName(r.species) });
+  $('rLead').textContent = tt(r.cyst ? 'res.lead.cyst' : 'res.lead', { um: r.um });
   const row = (k, v, num) => `<dt>${esc(tt(k))}</dt><dd${num ? ' class="num"' : ''}>${esc(v)}</dd>`;
   $('rStats').innerHTML = row('res.time', tt('res.time.v', { m: Math.floor(r.sec / 60), s: String(r.sec % 60).padStart(2, '0') }), true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.diet', tt('res.diet.v', { p, a: 100 - p })) + row('res.kills', r.kills, true) + row('res.deaths', r.deaths, true) + row('res.parts', `${r.got} / 6`, true);
   const badge = (ok, k, v) => `<li class="${ok ? '' : 'no'}" title="${esc(tt(k + '.d', v))}">${esc(tt(k))}</li>`;
@@ -266,17 +282,20 @@ function frame(ts) {
   const raw = (ts - lastTs) / 1000 || 0, dt = Math.min(.05, raw); lastTs = ts;
   // 重い環境では描画解像度を一段ずつ下げる
   if (raw < .5) { slowAcc = lerp(slowAcc, raw, .03); if (slowAcc > .03 && ts - slowAt > 4000) { if ((G.dprCap || 2) > 1) { G.dprCap = Math.max(1, (G.dprCap || 2) - .5); resize(); } else G.lite = true; slowAt = ts; } }
-  if (G.mode === 'play' || G.mode === 'title') update(dt);
-  render(); hud();
-  if (G.mode === 'editor') drawPreview(dt);
+  // 1回の例外で画面全体が止まらないよう、次の画面は必ず予約する
   requestAnimationFrame(frame);
+  try {
+    if (G.mode === 'play' || G.mode === 'title') update(dt);
+    render(); hud();
+    if (G.mode === 'editor') drawPreview(dt);
+  } catch (e) { if (!frame.warned) { frame.warned = true; console.error(e); } }
 }
 function boot(saved) {
-  bakeAll(); initPost(); resize(); initHud(); initLang();
-  if (saved && saved.build && saved.diet) startGame(saved.diet, { stage: saved.stage, pts: saved.pts, total: saved.total, plantPts: saved.plantPts, meatPts: saved.meatPts, kills: saved.kills, gen: saved.gen, deaths: saved.deaths, playT: saved.playT, build: saved.build, unlocked: saved.unlocked });
-  else { newGame('carn'); G.mode = 'title'; }
+  bakeAll(); initPost(); resize(); initHud(); initLang(); drawMinis();
+  if (saved && saved.build && (saved.species || saved.diet)) startGame(saved.species || 'tardi', { stage: saved.stage, pts: saved.pts, total: saved.total, plantPts: saved.plantPts, meatPts: saved.meatPts, kills: saved.kills, gen: saved.gen, deaths: saved.deaths, playT: saved.playT, build: saved.build, unlocked: saved.unlocked });
+  else { newGame('tardi'); G.mode = 'title'; }
   requestAnimationFrame(frame);
 }
 const HOT = window.claude && window.claude.hot;
-if (HOT && HOT.snapshot) HOT.snapshot(() => (G.mode === 'title' || G.mode === 'result') ? {} : { diet: G.startDiet, stage: G.stage, pts: G.pts, total: G.total, plantPts: G.plantPts, meatPts: G.meatPts, kills: G.kills, gen: G.gen, deaths: G.deaths, playT: G.playT, build: G.build, unlocked: G.unlocked });
+if (HOT && HOT.snapshot) HOT.snapshot(() => (G.mode === 'title' || G.mode === 'result') ? {} : { species: G.species, stage: G.stage, pts: G.pts, total: G.total, plantPts: G.plantPts, meatPts: G.meatPts, kills: G.kills, gen: G.gen, deaths: G.deaths, playT: G.playT, build: G.build, unlocked: G.unlocked });
 if (HOT && HOT.ready) HOT.ready(boot); else boot((HOT && HOT.data) || {});

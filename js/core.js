@@ -39,7 +39,8 @@ const PARTS = {
 const GROUPS = ['mouth', 'weapon', 'move', 'eye'];
 const MOUTHS = ['stylet', 'filter', 'pump'];
 const partCost = b => PARTS[b.mouth].cost + ['spike', 'poison', 'electric', 'flagella', 'cilia', 'jet', 'eye'].reduce((s, k) => s + (b[k] || 0) * PARTS[k].cost, 0);
-const speedPts = b => Math.min(SPEED_CAP, (b.flagella || 0) + (b.cilia || 0) + (b.jet || 0) * 2);
+/* 移動パーツの速さに、生き物の生まれつきの速さを足す(合計の上限は5) */
+const speedPts = (b, id) => Math.min(SPEED_CAP, (b.flagella || 0) + (b.cilia || 0) + (b.jet || 0) * 2 + (id && typeof PLAYABLE !== 'undefined' && PLAYABLE[id] ? PLAYABLE[id].speed : 0));
 
 /* ---------- 全体状態 ---------- */
 const G = {

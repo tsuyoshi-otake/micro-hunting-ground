@@ -74,8 +74,8 @@ body:not(.playing) .hud{opacity:0;pointer-events:none}
 /* 画面(タイトル・エディタ・結果) */
 .sheet{position:absolute;inset:0;display:none;overflow:auto;padding:16px}
 .sheet.on{display:flex}
-#title{align-items:flex-end;justify-content:flex-start;background:linear-gradient(75deg,rgba(170,178,186,.93) 0%,rgba(170,178,186,.72) 34%,rgba(170,178,186,0) 66%)}
-#title .in{max-width:500px;padding:clamp(4px,3vw,34px);display:flex;flex-direction:column;gap:16px}
+#title{align-items:flex-start;justify-content:flex-start;background:linear-gradient(75deg,rgba(170,178,186,.93) 0%,rgba(170,178,186,.72) 34%,rgba(170,178,186,0) 66%)}
+#title .in{max-width:580px;padding:clamp(4px,3vw,34px);display:flex;flex-direction:column;gap:14px;margin-top:auto}
 h1{font-family:var(--f-display);font-weight:800;font-size:clamp(38px,6.4vw,66px);line-height:1.05;letter-spacing:.02em;margin:0;text-wrap:balance}
 html.lat h1{font-size:clamp(36px,5.4vw,58px);letter-spacing:0;line-height:1}
 .langrow{display:flex;align-items:center;gap:10px}
@@ -83,17 +83,19 @@ select.lang{font:inherit;font-size:13px;color:var(--ink);background-color:rgba(2
 select.lang:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;margin-bottom:.7em;color:var(--ink-soft)}
 .lead{margin:0;max-width:34em}
-.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .choice{text-align:left;border:1px solid var(--ink);background:rgba(236,238,234,.8);padding:12px 14px;cursor:pointer;border-radius:0;display:flex;flex-direction:column;gap:2px}
 .choice:hover{background:var(--ink);color:var(--paper)}
 .choice:hover .cap{color:inherit}
-.choice b{font-family:var(--f-display);font-size:21px;font-weight:800;letter-spacing:.1em}
+.choice b{font-family:var(--f-display);font-size:18px;font-weight:800;letter-spacing:.06em;line-height:1.25}
 .choice span{font-size:12.5px;line-height:1.5}
+.choice .tr{font-size:11.5px;line-height:1.45}
+.choice canvas.mini{display:block;width:100%;height:52px;margin-bottom:5px;background:rgba(170,178,186,.6);border:1px solid var(--rule)}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0;font-size:12.5px;border-top:1px solid var(--rule);padding-top:10px}
 .keys dt{font-family:var(--f-num);color:var(--ink-soft)}
 .keys dd{margin:0}
 @media (max-width:640px){#title{background:rgba(170,178,186,.86);align-items:flex-start}#gauge{width:calc(100% - 36px);bottom:66px}#scale{bottom:112px}#acts{left:16px;flex-direction:row;justify-content:flex-end;flex-wrap:wrap;align-items:center}.btn kbd{display:none}}
-@media (max-width:480px){.choices{grid-template-columns:1fr}}
+@media (max-width:640px){.choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* 指で操作する端末: ボタンを押しやすく、使えないキーの表示は隠す */
 @media (pointer:coarse){.btn,.btn.small{min-height:42px}.btn.small{padding:6px 12px}.step{width:36px;height:36px}select.lang{min-height:40px}.btn kbd,.keys dt.kb,.keys dd.kb{display:none}}
 
@@ -134,7 +136,7 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 
   <div id="spec" class="note hud">
     <span class="cap"><span data-i18n="hud.specimen">標本</span> <span class="num" id="gen">第1世代</span></span>
-    <b id="pname" data-i18n="sp.tardi">クマムシ</b>
+    <b id="pname">クマムシ</b>
     <div id="hp" data-i18n-aria="hud.hp" aria-label="体力"></div>
     <div id="tip"></div>
   </div>
@@ -159,11 +161,15 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
   <section id="title" class="sheet on">
     <div class="in">
       <div class="langrow"><label class="cap" for="langSel" data-i18n="lang">言語</label><select class="lang" id="langSel"></select></div>
-      <h1><span class="eyebrow">TARDIGRADE CELL PHASE</span><span data-i18n="title">ミクロの狩場</span></h1>
+      <h1><span class="eyebrow">MICROBE CELL PHASE</span><span data-i18n="title">ミクロの狩場</span></h1>
       <p class="lead" data-i18n="lead">コケのしずくの中で、クマムシになって食べて育つ。小さいものは食べ、大きいものからは逃げる。育つと対物レンズが切り替わり、さっきまでの天敵が獲物になる。</p>
+      <p class="cap" data-i18n="pick" style="margin:0">生き物を選んではじめる</p>
       <div class="choices">
-        <button class="choice" type="button" data-diet="carn"><span class="cap" data-i18n="start.carn">肉食ではじめる</span><b data-i18n="part.stylet">吻針</b><span data-i18n="start.carn.d">生きた獲物に突き刺して、中身を吸い尽くす。</span></button>
-        <button class="choice" type="button" data-diet="herb"><span class="cap" data-i18n="start.herb">草食ではじめる</span><b data-i18n="part.filter">ろ過口</b><span data-i18n="start.herb.d">緑藻を吸い寄せて食べる。誰も殺さずに育てる。</span></button>
+        <button class="choice" type="button" data-sp="tardi"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.carn">肉食</span><b data-i18n="sp.tardi">クマムシ</b><span class="tr" data-i18n="trait.tardi">爪でコケをつかみ、コケの上でも遅くなりにくい。体力が多い。</span></button>
+        <button class="choice" type="button" data-sp="roti"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.herb">草食</span><b data-i18n="sp.roti">ツボワムシ</b><span class="tr" data-i18n="trait.roti">繊毛の冠で、遠くの緑藻まで吸い寄せる。旋回が速い。</span></button>
+        <button class="choice" type="button" data-sp="para"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.herb">草食</span><b data-i18n="sp.para">ゾウリムシ</b><span class="tr" data-i18n="trait.para">全身の繊毛で速く泳ぐ。そのかわり体力が少ない。</span></button>
+        <button class="choice" type="button" data-sp="didi"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.carn">肉食</span><b data-i18n="sp.didi">ディディニウム</b><span class="tr" data-i18n="trait.didi">泳ぎが速く、獲物を吸うのも速い。ゾウリムシ狩りの名手。</span></button>
+        <button class="choice" type="button" data-sp="amoeba"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.omni">雑食</span><b data-i18n="sp.amoeba">アメーバ</b><span class="tr" data-i18n="trait.amoeba">何でも包みこんで食べる雑食。遅いが体力が多く、毒が効かない。</span></button>
       </div>
       <dl class="keys">
         <dt data-i18n="key.move">マウス / タッチ</dt><dd data-i18n="key.move.d">ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>

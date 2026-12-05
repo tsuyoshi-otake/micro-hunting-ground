@@ -7,14 +7,16 @@ const DNA_PER_FOOD = 1;
 const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * DNA_PER_FOOD));
 const dnaFree = () => dnaTotal() - partCost(G.build);
 
-function newGame(diet, keep) {
+const PL = () => PLAYABLE[G.species] || PLAYABLE.tardi;
+function newGame(species, keep) {
   Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
-  G.build = { mouth: diet === 'herb' ? 'filter' : 'stylet', flagella: 1, eye: 2 };
-  G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1 };
-  G.startDiet = diet;
+  G.species = PLAYABLE[species] ? species : 'tardi';
+  G.build = startBuild(G.species);
+  G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1, [G.build.mouth]: 1 };
+  G.startDiet = PL().diet;
   if (keep) Object.assign(G, keep);
-  const p = G.player = mkCreature('tardi', 0, 0, { R: STAGES[G.stage].R, exact: true, build: G.build, a: -.4 });
-  p.isPlayer = true; p.inv = 4; p.v = 0; p.latch = null; p.biteCd = 0; p.sndT = 0; p.globT = 0;
+  const p = G.player = mkCreature(G.species, 0, 0, { R: STAGES[G.stage].R, exact: true, build: G.build, a: -.4 });
+  p.isPlayer = true; p.showParts = true; p.maxHp = p.hp = PL().hp; p.inv = 4; p.v = 0; p.latch = null; p.biteCd = 0; p.sndT = 0; p.globT = 0;
   G.creatures.push(p);
   G.cam.x = 0; G.cam.y = 0; G.cam.zoom = zoomFor(p.R); G.pSpeed = p.R * 4;
   populate(0, true);
@@ -23,7 +25,7 @@ function newGame(diet, keep) {
 function addFood(n, kind) {
   if (G.mode !== 'play' || G.grow) return;
   G.pts += n; G.total += n; if (kind === 'plant') G.plantPts += n; else G.meatPts += n;
-  const p = G.player; p.hp = Math.min(MAX_HP, p.hp + n * .7);
+  const p = G.player; p.hp = Math.min(p.maxHp, p.hp + n * .7);
   if (G.pts >= STAGES[G.stage].need) startGrow();
 }
 function startGrow() {
@@ -84,7 +86,7 @@ function respawn() {
   const p = G.player, vr = viewRadius();
   G.creatures = G.creatures.filter(c => c === p || c === G.mate || !(c.sp.diet !== 'herb' && classOf(c) >= 2 && hyp(c.x - p.x, c.y - p.y) < vr * 1.3));
   G.clouds = [];
-  p.dead = false; p.fade = undefined; p.hp = MAX_HP; p.inv = 3.5; p.stun = 0; p.vx = p.vy = 0; p.fill = 1;
+  p.dead = false; p.fade = undefined; p.hp = p.maxHp; p.inv = 3.5; p.stun = 0; p.vx = p.vy = 0; p.fill = 1;
   fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .5, r1: p.R * 4, life: .9, w: 2 });
 }
 function shock(o, radius) {
@@ -124,7 +126,7 @@ function updatePlayer(dt) {
   if (p.dead) { p.fade -= dt / 1.6; p.respawn -= dt; if (p.respawn <= 0) respawn(); return; }
   p.inv -= dt; p.stun -= dt; p.biteCd -= dt; p.dashT -= dt; p.dashCd -= dt; p.pcd -= dt; p.ecd -= dt;
   p.gutGreen = Math.max(0, p.gutGreen - dt * .012);
-  if (p.inv < -4) p.hp = Math.min(MAX_HP, p.hp + dt * .07);
+  if (p.inv < -4) p.hp = Math.min(p.maxHp, p.hp + dt * .07);
   let want = p.a, thr = 0;
   const kx = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0), ky = (K.KeyS || K.ArrowDown ? 1 : 0) - (K.KeyW || K.ArrowUp ? 1 : 0);
   if (G.mode === 'title') {
@@ -134,9 +136,9 @@ function updatePlayer(dt) {
     if (best) { want = Math.atan2(best.y - p.y, best.x - p.x); thr = .7; } else { p.wa += rnd(-1, 1) * dt * 1.6; want = p.wa; thr = .42; }
   }
   else if (kx || ky) { want = Math.atan2(ky, kx); thr = 1; }
-  else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - p.R * 1.9) / (p.R * .9), 0, 1); }
-  const sp = speedPts(p.build);
-  let vmax = p.R * (sp > 0 ? 3.4 + .7 * sp : 1.1), turn = p.build.cilia ? 7.5 : sp > 0 ? 4.2 : 2;
+  else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y), mo = mouthOf(p), reach = hyp(mo.x - p.x, mo.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - reach * .9) / (p.R * .9), 0, 1); }
+  const sp = speedPts(p.build, G.species);
+  let vmax = p.R * (sp > 0 ? 3.4 + .7 * sp : 1.1) * PL().slow, turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
   G.pSpeed = p.R * (3.4 + .7 * Math.max(1, sp));
   p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
   vmax *= 1 - mossDrag(p) * p.onMoss;
@@ -151,7 +153,7 @@ function updatePlayer(dt) {
   p.x += (Math.cos(p.a) * p.v + p.vx) * dt; p.y += (Math.sin(p.a) * p.v + p.vy) * dt;
   p.vx *= Math.exp(-dt * 4); p.vy *= Math.exp(-dt * 4);
   p.walk += p.v * dt / p.R;
-  updateChain(p);
+  if (p.nodes) updateChain(p);
   if ((G.mode !== 'play' && G.mode !== 'title') || G.grow) { p.jab = Math.max(0, p.jab - dt * 4); return; }
   feed(p, dt);
   // 自動で働く武器
@@ -163,7 +165,7 @@ function feed(p, dt) {
   const b = p.build, m = mouthOf(p);
   // 吸っている最中
   if (p.latch) {
-    const v = p.latch, T = v.worth < 4 ? .5 : 2.4 * (v.R / p.R) ** 2 + .4;
+    const v = p.latch, T = (v.worth < 4 ? .5 : 2.4 * (v.R / p.R) ** 2 + .4) / PL().drain;
     v.fill -= dt / T; addFood(v.worth * dt / T, 'meat');
     p.jab = .75 + .25 * Math.sin(p.t * 26); p.sucking = true;
     if (v.sp.diet !== 'carn') p.gutGreen = Math.min(1, p.gutGreen + dt * .16);
@@ -171,7 +173,7 @@ function feed(p, dt) {
       p.globT = .06; const col = v.inn.length ? v.inn[(rnd(v.inn.length)) | 0].c : PAL.gut[0], a = rnd(TAU), d = rnd(.6) * v.R;
       const gr = p.R * rnd(.07, .15);
       fx({ k: 'glob', x: v.x + Math.cos(a) * d, y: v.y + Math.sin(a) * d, tx: () => mouthOf(p).x, ty: () => mouthOf(p).y, r: gr, col, life: .4 });
-      fx({ k: 'glob', sx: () => mouthOf(p).x, sy: () => mouthOf(p).y, tx: () => p.nodes[2].x, ty: () => p.nodes[2].y, r: gr * .8, col, life: .34 }).t = -.4;
+      fx({ k: 'glob', sx: () => mouthOf(p).x, sy: () => mouthOf(p).y, tx: () => (p.nodes ? p.nodes[2] : p).x, ty: () => (p.nodes ? p.nodes[2] : p).y, r: gr * .8, col, life: .34 }).t = -.4;
     }
     p.sndT -= dt; if (p.sndT <= 0) { p.sndT = .15; SFX.play('suck'); }
     if (v.fill <= 0) { fx({ k: 'text', x: v.x, y: v.y - v.R, s: '+' + v.worth, life: 1 }); kill(v, 'drained', p); p.sucking = false; }
@@ -193,12 +195,12 @@ function feed(p, dt) {
   }
   // 緑藻を吸い寄せる
   if (eatsPlant(b)) for (const q of G.plants) {
-    if (hyp(q.x - m.x, q.y - m.y) > q.r + p.R * 3.2) continue;
+    if (hyp(q.x - m.x, q.y - m.y) > q.r + p.R * 3.2 * PL().reach) continue;
     for (const c of q.cells) {
       if (c.gone) continue;
       const dx = q.x + c.x - m.x, dy = q.y + c.y - m.y, d = hyp(dx, dy);
       if (d < p.R * .5 + c.r * .5) { c.gone = true; q.left--; addFood(.26, 'plant'); p.gutGreen = Math.min(1, p.gutGreen + .06); SFX.play('eat'); fx({ k: 'ring', x: m.x, y: m.y, r0: p.R * .1, r1: p.R * .5, life: .25 }); }
-      else if (d < p.R * 2.7 && Math.abs(angDiff(p.a, Math.atan2(dy, dx))) < .85) { const f = p.R * 5.5 * dt / d; c.x -= dx * f; c.y -= dy * f; }
+      else if (d < p.R * 2.7 * PL().reach && Math.abs(angDiff(p.a, Math.atan2(dy, dx))) < .85) { const f = p.R * 5.5 * PL().reach * dt / d; c.x -= dx * f; c.y -= dy * f; }
     }
   }
   // 漂う内容物(咽頭ポンプだけ)
@@ -309,8 +311,8 @@ function callMate() {
   fx({ k: 'ring', x: p.x, y: p.y, r0: p.R, r1: p.R * 7, life: 1, col: '196,70,96', w: 2 });
   if (!G.mate) {
     const vr = viewRadius(), a = rnd(TAU);
-    const m = G.mate = mkCreature('tardi', p.x + Math.cos(a) * vr * .8, p.y + Math.sin(a) * vr * .8, { R: p.R, exact: true, build: Object.assign({}, p.build) });
-    m.tint = 'rgba(232,214,214,.48)'; G.creatures.push(m);
+    const m = G.mate = mkCreature(G.species, p.x + Math.cos(a) * vr * .8, p.y + Math.sin(a) * vr * .8, { R: p.R, exact: true, build: Object.assign({}, p.build) });
+    m.showParts = true; G.creatures.push(m);
     toast('', tt('toast.mate.d'));
   }
 }
@@ -318,12 +320,12 @@ function updateMate(m, dt) {
   const p = G.player, d = hyp(p.x - m.x, p.y - m.y), want = Math.atan2(p.y - m.y, p.x - m.x);
   m.a += clamp(angDiff(m.a, want), -5 * dt, 5 * dt);
   const v = d > p.R * 2.4 ? G.pSpeed * 1.15 : 0;
-  m.x += Math.cos(m.a) * v * dt; m.y += Math.sin(m.a) * v * dt; m.walk += v * dt / m.R; m.R = p.R; updateChain(m);
+  m.x += Math.cos(m.a) * v * dt; m.y += Math.sin(m.a) * v * dt; m.walk += v * dt / m.R; m.R = p.R; if (m.nodes) updateChain(m);
   if (Math.random() < dt * 2) fx({ k: 'heart', x: m.x, y: m.y - m.R, r: m.R * .35, life: 1 });
   if (d < p.R * 2.9 && !p.dead && !G.grow) openEditor();
 }
 function hatch(build) {
-  const p = G.player; G.build = p.build = build; G.gen++; G.newPart = false; p.hp = MAX_HP; p.inv = 2.5;
+  const p = G.player; G.build = p.build = build; G.gen++; G.newPart = false; p.hp = p.maxHp; p.inv = 2.5;
   G.creatures = G.creatures.filter(c => c !== G.mate); G.mate = null;
   for (let i = 0; i < 3; i++) fx({ k: 'ring', x: p.x, y: p.y, r0: p.R * .4, r1: p.R * (3 + i * 1.5), life: .7 + i * .25, w: 2 });
   SFX.play('grow');
@@ -371,7 +373,7 @@ function buildFlow() {
     if (h || c.stun > 0) continue;
     // 摂食流: 口の前の水を吸い込み、左右に渦を巻く
     let k = c.id === 'roti' || c.id === 'rotiS' ? 3.2 : c.id === 'stentor' ? 3.4 : c.id === 'para' ? 1.3 : c.id === 'daph' ? 1.6 : 0;
-    if (c.isPlayer || c === G.mate) k = eatsPlant(c.build) ? 3.6 : c.sucking ? 2.2 : 0;
+    if (c.isPlayer || c === G.mate) k = eatsPlant(c.build) ? 3.6 * PL().reach : c.sucking ? 2.2 : 0;
     if (k) { const m = mouthOf(c); F.sinks.push({ x: m.x, y: m.y, ax: Math.cos(c.a), ay: Math.sin(c.a), R: c.R, k: k * c.R, eat: true }); }
     // 推進: 尾の後ろへ水を押し出す。ジェット噴射中は強い噴流
     const push = c.dashT > 0 ? 9 : (c.isPlayer && sp > c.R) ? .9 * sp / (c.R * 4) : 0;
