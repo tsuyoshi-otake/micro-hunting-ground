@@ -25,18 +25,18 @@ const START_DNA = 40, MAX_HP = 6, SPEED_CAP = 5;
 
 /* ---------- パーツ ---------- */
 const PARTS = {
-  stylet:   { g: 'mouth',  name: '吻針',           cost: 15, desc: '肉食。生きた獲物に突き刺して中身を吸う。漂う内容物は食べられない。' },
-  filter:   { g: 'mouth',  name: 'ろ過口',         cost: 15, desc: '草食。前方の緑藻を吸い寄せて食べる。攻撃力はない。' },
-  pump:     { g: 'mouth',  name: '咽頭ポンプ',     cost: 25, desc: '雑食。獲物も緑藻も、漂う内容物も吸える。' },
-  spike:    { g: 'weapon', name: 'スパイク',       cost: 10, max: 3, desc: '触れた相手を傷つける。1本目は尻、2本目からは左右。' },
-  poison:   { g: 'weapon', name: 'ポイズン',       cost: 15, max: 2, desc: '敵が近づくと毒の霧を吐く。大型は怯むだけ。2つで霧が広がり威力も上がる。' },
-  electric: { g: 'weapon', name: 'エレクトリック', cost: 25, max: 3, desc: '近くの相手を傷つけて痺れさせる。再充填は1個で長く、2個で短く、3個でほぼゼロ。' },
-  flagella: { g: 'move',   name: 'フラジェラ',     cost: 15, max: 3, desc: 'スピード+1。' },
-  cilia:    { g: 'move',   name: 'シリア',         cost: 15, max: 1, desc: 'スピード+1、すばやく旋回できる。1つで十分。' },
-  jet:      { g: 'move',   name: 'ジェット',       cost: 25, max: 1, desc: 'スピード+2。クリックで噴射して一気に進む。' },
-  eye:      { g: 'eye',    name: '眼点',           cost: 5,  max: 2, desc: '視力。外すと視野が狭くなる。' },
+  stylet:   { g: 'mouth',  cost: 15 },
+  filter:   { g: 'mouth',  cost: 15 },
+  pump:     { g: 'mouth',  cost: 25 },
+  spike:    { g: 'weapon', cost: 10, max: 3 },
+  poison:   { g: 'weapon', cost: 15, max: 2 },
+  electric: { g: 'weapon', cost: 25, max: 3 },
+  flagella: { g: 'move',   cost: 15, max: 3 },
+  cilia:    { g: 'move',   cost: 15, max: 1 },
+  jet:      { g: 'move',   cost: 25, max: 1 },
+  eye:      { g: 'eye',    cost: 5,  max: 2 },
 };
-const GROUPS = [['mouth', '口(必須)'], ['weapon', '武器'], ['move', '移動(スピード合計の上限は5)'], ['eye', '目']];
+const GROUPS = ['mouth', 'weapon', 'move', 'eye'];
 const MOUTHS = ['stylet', 'filter', 'pump'];
 const partCost = b => PARTS[b.mouth].cost + ['spike', 'poison', 'electric', 'flagella', 'cilia', 'jet', 'eye'].reduce((s, k) => s + (b[k] || 0) * PARTS[k].cost, 0);
 const speedPts = b => Math.min(SPEED_CAP, (b.flagella || 0) + (b.cilia || 0) + (b.jet || 0) * 2);
@@ -125,4 +125,5 @@ const SFX = {
     }
   },
 };
-function toggleMute() { SFX.on = !SFX.on; $('bMute').textContent = SFX.on ? '音 ON' : '音 OFF'; }
+function muteLabel() { $('bMute').textContent = tt(SFX.on ? 'btn.sound.on' : 'btn.sound.off'); }
+function toggleMute() { SFX.on = !SFX.on; muteLabel(); }

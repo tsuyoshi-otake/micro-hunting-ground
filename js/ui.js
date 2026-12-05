@@ -105,19 +105,19 @@ function hud() {
   const tot = G.plantPts + G.meatPts; $('dietv').style.width = (tot ? G.plantPts / tot * 100 : (G.startDiet === 'herb' ? 100 : 0)).toFixed(0) + '%';
   setText('lensv', STAGES[G.stage].lens);
   const s = Math.floor(G.playT); setText('clock', String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'));
-  setText('gen', `第${G.gen}世代`);
+  setText('gen', tt('hud.gen', { n: G.gen }));
   let um = 5; for (const u of [5, 10, 20, 50, 100, 200, 500, 1000]) if (u / UM_PER_UNIT * G.cam.zoom <= 120) um = u;
   $('scalebar').style.width = (um / UM_PER_UNIT * G.cam.zoom).toFixed(0) + 'px'; setText('scalev', um + ' µm');
   const ready = !G.mate && (G.newPart || dnaFree() >= 15);
   $('bCall').classList.toggle('glow', ready);
-  if (ready && G.mode === 'play' && !G.grow) hintOnce('dna', '', 'DNAがたまった。求愛コール(Space)で相手を呼ぶと、パーツを付け替えられる');
+  if (ready && G.mode === 'play' && !G.grow) hintOnce('dna', '', tt('toast.dna.d'));
   $('bCall').disabled = G.callCd > 0 || p.dead || !!G.grow;
   $('bDash').hidden = !p.build.jet; $('bDash').disabled = p.dashCd > 0;
   const c = G.hover, tip = $('tip');
   if (c) {
-    const cl = classOf(c), meat = eatsMeat(p.build), parts = Object.keys(c.has).map(h => PARTS[h].name).join('・') || 'なし';
-    const hint = cl === 3 ? (c.sp.diet === 'herb' ? '襲ってはこない。大きすぎて吸えない' : '近づくと一口で食べられる') : cl === 2 ? (c.sp.diet === 'herb' ? '大きすぎて吸えない' : '追ってくる。噛まれると体力の半分を失う') : meat ? (cl === 0 ? 'ひと刺しで吸い尽くせる' : '刺して吸える。スパイクの向きに注意') : (c.sp.diet === 'herb' ? '害はない' : '同じ大きさのライバル');
-    setHTML('tip', `<b>${c.sp.name}</b>　${CLASS_NAME[cl]}・${DIET_NAME[c.sp.diet]}<br>パーツ: ${parts}<br>${hint}`);
+    const cl = classOf(c), meat = eatsMeat(p.build), herb = c.sp.diet === 'herb', parts = Object.keys(c.has).map(partName).join(tt('tip.sep')) || tt('tip.none');
+    const hint = cl === 3 ? (herb ? 'tip.huge.herb' : 'tip.huge.carn') : cl === 2 ? (herb ? 'tip.big.herb' : 'tip.big.carn') : meat ? (cl === 0 ? 'tip.small.meat' : 'tip.mid.meat') : (herb ? 'tip.harmless' : 'tip.rival');
+    setHTML('tip', `<b>${esc(spName(c.sp.id))}</b> ${esc(tt('tip.kind', { cls: className(cl), diet: dietName(c.sp.diet) }))}<br>${esc(tt('tip.parts', { list: parts }))}<br>${esc(tt(hint))}`);
   }
   tip.classList.toggle('on', !!c);
 }
@@ -140,27 +140,28 @@ function openEditor() {
 function renderParts() {
   const b = ED.build, left = dnaTotal() - partCost(b), sp = speedPts(b), el = $('partlist');
   let h = '';
-  for (const [g, label] of GROUPS) {
-    h += `<div class="grp"><h3>${label}</h3>`;
+  for (const g of GROUPS) {
+    h += `<div class="grp"><h3>${esc(tt(GROUP_KEY[g], { max: SPEED_CAP }))}</h3>`;
     for (const id in PARTS) {
       const P = PARTS[id]; if (P.g !== g) continue;
       const ok = !!G.unlocked[id], n = g === 'mouth' ? (b.mouth === id ? 1 : 0) : (b[id] || 0);
       let ctl;
-      if (!ok) ctl = '<span class="cap">未発見</span>';
-      else if (g === 'mouth') ctl = `<button class="step ${n ? 'sel' : ''}" type="button" data-set="${id}" aria-label="${P.name}を選ぶ" aria-pressed="${!!n}">${n ? '●' : '○'}</button>`;
+      const nm = esc(partName(id));
+      if (!ok) ctl = `<span class="cap">${esc(tt('ed.locked'))}</span>`;
+      else if (g === 'mouth') ctl = `<button class="step ${n ? 'sel' : ''}" type="button" data-set="${id}" aria-label="${esc(tt('ed.choose', { name: partName(id) }))}" aria-pressed="${!!n}">${n ? '●' : '○'}</button>`;
       else {
         const sv = id === 'jet' ? 2 : 1, capped = g === 'move' && sp + sv > SPEED_CAP;
-        ctl = `<span class="steps"><button class="step" type="button" data-dec="${id}" aria-label="${P.name}を減らす" ${n ? '' : 'disabled'}>−</button><span class="num">${n}</span><button class="step" type="button" data-inc="${id}" aria-label="${P.name}を増やす" ${n >= P.max || left < P.cost || capped ? 'disabled' : ''}>+</button></span>`;
+        ctl = `<span class="steps"><button class="step" type="button" data-dec="${id}" aria-label="${esc(tt('ed.dec', { name: partName(id) }))}" ${n ? '' : 'disabled'}>−</button><span class="num">${n}</span><button class="step" type="button" data-inc="${id}" aria-label="${esc(tt('ed.inc', { name: partName(id) }))}" ${n >= P.max || left < P.cost || capped ? 'disabled' : ''}>+</button></span>`;
       }
-      h += `<div class="part ${ok ? '' : 'locked'}"><span class="nm">${P.name}</span><span class="num cap">DNA ${P.cost}</span>${ctl}<span class="ds">${P.desc}</span></div>`;
+      h += `<div class="part ${ok ? '' : 'locked'}"><span class="nm">${nm}</span><span class="num cap">${esc(tt('ed.cost', { n: P.cost }))}</span>${ctl}<span class="ds">${esc(partDesc(id))}</span></div>`;
     }
     h += '</div>';
   }
   el.innerHTML = h;
   const dl = $('dnaLeft'); dl.textContent = left; dl.classList.toggle('over', left < 0);
-  $('spdv').textContent = `スピード ${sp}/${SPEED_CAP}`;
+  $('spdv').textContent = tt('ed.speed', { n: sp, max: SPEED_CAP });
   $('bDone').disabled = left < 0;
-  $('bDone').textContent = left < 0 ? 'DNAが足りない' : '孵化する';
+  $('bDone').textContent = tt(left < 0 ? 'ed.short' : 'ed.done');
 }
 $('partlist').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return; const b = ED.build;
@@ -171,7 +172,7 @@ $('partlist').addEventListener('click', e => {
   renderParts();
   const again = $('partlist').querySelector(key); if (again && !again.disabled) again.focus();
 });
-$('bDone').addEventListener('click', () => { if (dnaTotal() - partCost(ED.build) < 0) return; hatch(ED.build); show('editor', false); G.mode = 'play'; toast(`第${G.gen}世代`, '新しい体で孵化した'); });
+$('bDone').addEventListener('click', () => { if (dnaTotal() - partCost(ED.build) < 0) return; hatch(ED.build); show('editor', false); G.mode = 'play'; toast(tt('hud.gen', { n: G.gen }), tt('toast.hatch.d')); });
 function drawPreview(dt) {
   const pc = $('preview'), d = Math.min(devicePixelRatio || 1, 2), w = Math.round(pc.clientWidth * d), h = Math.round(pc.clientHeight * d);
   if (!w || !h) return;
@@ -191,7 +192,7 @@ function startGame(diet, keep) {
   newGame(diet, keep); G.mode = 'play';
   document.body.classList.add('playing'); show('title', false); show('result', false); show('pause', false); show('editor', false);
   UI.last = {};
-  if (!keep) toast(diet === 'herb' ? '草食のクマムシ' : '肉食のクマムシ', diet === 'herb' ? '緑藻に口を向けると吸い寄せて食べる。大きい相手からは逃げる' : '自分より小さい相手に口先を当てると、突き刺して吸う');
+  if (!keep) toast(tt(diet === 'herb' ? 'toast.start.herb' : 'toast.start.carn'), tt(diet === 'herb' ? 'toast.start.herb.d' : 'toast.start.carn.d'));
 }
 function togglePause() {
   if (G.mode === 'play') { G.mode = 'pause'; show('pause', true); $('bResume').focus(); }
@@ -210,15 +211,30 @@ $('bCall').addEventListener('click', callMate);
 $('bDash').addEventListener('click', tryDash);
 function finishGame() {
   G.mode = 'result'; releaseLatch();
-  const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot, diet = pr > .7 ? '草食' : pr < .3 ? '肉食' : '雑食';
-  const got = ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length;
-  const s = Math.floor(G.playT), tm = `${Math.floor(s / 60)}分${String(s % 60).padStart(2, '0')}秒`;
-  $('rTitle').textContent = `${diet}のクマムシ、乾眠に入る`;
-  $('rLead').textContent = `体長およそ ${Math.round(G.player.R * 3.3 * UM_PER_UNIT / 10) * 10} µm まで育った。しずくが乾ききる前に体を樽のように縮め、次の雨を待つ。`;
-  $('rStats').innerHTML = `<dt>かかった時間</dt><dd class="num">${tm}</dd><dt>世代</dt><dd>第${G.gen}世代</dd><dt>食事の内訳</dt><dd>植物 ${Math.round(pr * 100)}% ／ 動物 ${100 - Math.round(pr * 100)}%</dd><dt>吸い尽くした相手</dt><dd class="num">${G.kills}</dd><dt>食べられた回数</dt><dd class="num">${G.deaths}</dd><dt>見つけたパーツ</dt><dd class="num">${got} / 6</dd>`;
-  const badge = (ok, name, how) => `<li class="${ok ? '' : 'no'}" title="${how}">${name}</li>`;
-  $('rBadges').innerHTML = badge(G.kills === 0, '平和主義者', '誰も殺さずにクリア') + badge(G.playT < 480, 'スピード狂', '8分以内にクリア') + badge(got === 6, '完全主義者', '全パーツを発見') + badge(G.deaths === 0, '無傷の系譜', '一度も食べられずにクリア');
+  const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot;
+  G.res = { pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * 3.3 * UM_PER_UNIT / 10) * 10, gen: G.gen, kills: G.kills, deaths: G.deaths };
+  renderResult();
   show('result', true); SFX.play('grow'); $('bAgain').focus();
+}
+
+const GROUP_KEY = { mouth: 'grp.mouth', weapon: 'grp.weapon', move: 'grp.move', eye: 'grp.eye' };
+const RESULT_KEY = { herb: 'res.h.herb', carn: 'res.h.carn', omni: 'res.h.omni' };
+function renderResult() {
+  const r = G.res; if (!r) return;
+  const p = Math.round(r.pr * 100), SPEED_MIN = 8;
+  $('rTitle').textContent = tt(RESULT_KEY[r.diet]);
+  $('rLead').textContent = tt('res.lead', { um: r.um });
+  const row = (k, v, num) => `<dt>${esc(tt(k))}</dt><dd${num ? ' class="num"' : ''}>${esc(v)}</dd>`;
+  $('rStats').innerHTML = row('res.time', tt('res.time.v', { m: Math.floor(r.sec / 60), s: String(r.sec % 60).padStart(2, '0') }), true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.diet', tt('res.diet.v', { p, a: 100 - p })) + row('res.kills', r.kills, true) + row('res.deaths', r.deaths, true) + row('res.parts', `${r.got} / 6`, true);
+  const badge = (ok, k, v) => `<li class="${ok ? '' : 'no'}" title="${esc(tt(k + '.d', v))}">${esc(tt(k))}</li>`;
+  $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.deaths === 0, 'b.flawless');
+}
+/* 言語を切り替えたら、その場で作る表示を描き直す */
+function onLangChange() {
+  UI.last = {}; muteLabel();
+  if (G.mode === 'editor') renderParts();
+  if (G.mode === 'result') renderResult();
+  if (!G.res) $('rTitle').textContent = tt('res.h');
 }
 
 /* ---------- 起動 ---------- */
@@ -233,7 +249,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 function boot(saved) {
-  bakeAll(); initPost(); resize(); initHud();
+  bakeAll(); initPost(); resize(); initHud(); initLang();
   if (saved && saved.build && saved.diet) startGame(saved.diet, { stage: saved.stage, pts: saved.pts, total: saved.total, plantPts: saved.plantPts, meatPts: saved.meatPts, kills: saved.kills, gen: saved.gen, deaths: saved.deaths, playT: saved.playT, build: saved.build, unlocked: saved.unlocked });
   else { newGame('carn'); G.mode = 'title'; }
   requestAnimationFrame(frame);

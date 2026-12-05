@@ -16,6 +16,10 @@
   --f-body:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
   --f-num:"DM Mono",ui-monospace,Menlo,monospace;
 }
+html.lat{--f-display:"Newsreader",Georgia,"Times New Roman",serif;--f-body:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif}
+html[lang="zh-Hans"]{--f-display:"Noto Serif SC","Songti SC",serif;--f-body:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+html[lang="zh-Hant"]{--f-display:"Noto Serif TC","Songti TC",serif;--f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+html[lang="ko"]{--f-display:"Noto Serif KR","AppleMyungjo",serif;--f-body:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--field);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.6;overflow:hidden;-webkit-font-smoothing:antialiased}
@@ -71,8 +75,12 @@ body:not(.playing) .hud{opacity:0;pointer-events:none}
 .sheet.on{display:flex}
 #title{align-items:flex-end;justify-content:flex-start;background:linear-gradient(75deg,rgba(170,178,186,.93) 0%,rgba(170,178,186,.72) 34%,rgba(170,178,186,0) 66%)}
 #title .in{max-width:500px;padding:clamp(4px,3vw,34px);display:flex;flex-direction:column;gap:16px}
-h1{font-family:var(--f-display);font-weight:800;font-size:clamp(38px,6.4vw,66px);line-height:1.05;letter-spacing:.02em;margin:0;white-space:nowrap}
-h1 span{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;margin-bottom:.7em;color:var(--ink-soft)}
+h1{font-family:var(--f-display);font-weight:800;font-size:clamp(38px,6.4vw,66px);line-height:1.05;letter-spacing:.02em;margin:0;text-wrap:balance}
+html.lat h1{font-size:clamp(36px,5.4vw,58px);letter-spacing:0;line-height:1}
+.langrow{display:flex;align-items:center;gap:10px}
+select.lang{font:inherit;font-size:13px;color:var(--ink);background-color:rgba(236,238,234,.82);border:1px solid var(--ink);border-radius:0;padding:4px 30px 4px 10px;min-height:32px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--ink) 50%),linear-gradient(135deg,var(--ink) 50%,transparent 50%);background-position:calc(100% - 15px) 52%,calc(100% - 10px) 52%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
+select.lang:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;margin-bottom:.7em;color:var(--ink-soft)}
 .lead{margin:0;max-width:34em}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .choice{text-align:left;border:1px solid var(--ink);background:rgba(236,238,234,.8);padding:12px 14px;cursor:pointer;border-radius:0;display:flex;flex-direction:column;gap:2px}
@@ -118,77 +126,79 @@ h1 span{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;margin
 </head>
 <body>
 <div id="wrap">
-  <canvas id="view" aria-label="顕微鏡の視野。クマムシを操作して獲物を狩る"></canvas>
+  <canvas id="view" data-i18n-aria="canvas" aria-label="顕微鏡の視野。クマムシを操作して獲物を狩る"></canvas>
 
   <div id="spec" class="note hud">
-    <span class="cap">標本 <span class="num" id="gen">第1世代</span></span>
-    <b id="pname">クマムシ</b>
-    <div id="hp" aria-label="体力"></div>
+    <span class="cap"><span data-i18n="hud.specimen">標本</span> <span class="num" id="gen">第1世代</span></span>
+    <b id="pname" data-i18n="sp.tardi">クマムシ</b>
+    <div id="hp" data-i18n-aria="hud.hp" aria-label="体力"></div>
     <div id="tip"></div>
   </div>
   <div id="lens" class="note hud">
-    <span class="cap">対物レンズ</span><br><span class="num" id="lensv">×100</span><br>
+    <span class="cap" data-i18n="hud.lens">対物レンズ</span><br><span class="num" id="lensv">×100</span><br>
     <span class="num cap" id="clock">00:00</span>
   </div>
   <div id="scale" class="note hud"><div class="bar" id="scalebar"></div><span class="num" id="scalev">20 µm</span></div>
   <div id="gauge" class="note hud">
-    <div class="row"><span class="cap">進化ゲージ <span class="num" id="stagev">1/5</span></span><span class="num" title="未使用 / これまでに得たDNA">DNA <span id="dnav">0</span></span></div>
+    <div class="row"><span class="cap"><span data-i18n="hud.gauge">進化ゲージ</span> <span class="num" id="stagev">1/5</span></span><span class="num" data-i18n-title="hud.dna.title" title="未使用 / これまでに得たDNA"><span data-i18n="dna">DNA</span> <span id="dnav">0</span></span></div>
     <div class="track"><div class="fill" id="gfill"></div></div>
-    <div id="diet" title="緑=植物 / 茶=動物"><i id="dietv"></i></div>
+    <div id="diet" data-i18n-title="hud.diet.title" title="緑=植物 / 茶=動物"><i id="dietv"></i></div>
   </div>
   <div id="acts" class="hud">
     <button class="btn small" id="bMute" type="button">音 ON</button>
-    <button class="btn small" id="bPause" type="button">一時停止<kbd>P</kbd></button>
-    <button class="btn" id="bDash" type="button" hidden>ジェット<kbd>クリック</kbd></button>
-    <button class="btn" id="bCall" type="button">求愛コール<kbd>Space</kbd></button>
+    <button class="btn small" id="bPause" type="button"><span data-i18n="btn.pause">一時停止</span><kbd>P</kbd></button>
+    <button class="btn" id="bDash" type="button" hidden><span data-i18n="part.jet">ジェット</span><kbd data-i18n="kbd.click">クリック</kbd></button>
+    <button class="btn" id="bCall" type="button"><span data-i18n="btn.call">求愛コール</span><kbd>Space</kbd></button>
   </div>
   <div id="toast" class="note" role="status" aria-live="polite"></div>
 
   <section id="title" class="sheet on">
     <div class="in">
-      <h1><span>TARDIGRADE CELL PHASE</span>ミクロの狩場</h1>
-      <p class="lead">コケのしずくの中で、クマムシになって食べて育つ。小さいものは食べ、大きいものからは逃げる。育つと対物レンズが切り替わり、さっきまでの天敵が獲物になる。</p>
+      <div class="langrow"><label class="cap" for="langSel" data-i18n="lang">言語</label><select class="lang" id="langSel"></select></div>
+      <h1><span class="eyebrow">TARDIGRADE CELL PHASE</span><span data-i18n="title">ミクロの狩場</span></h1>
+      <p class="lead" data-i18n="lead">コケのしずくの中で、クマムシになって食べて育つ。小さいものは食べ、大きいものからは逃げる。育つと対物レンズが切り替わり、さっきまでの天敵が獲物になる。</p>
       <div class="choices">
-        <button class="choice" type="button" data-diet="carn"><span class="cap">肉食ではじめる</span><b>吻針</b><span>生きた獲物に突き刺して、中身を吸い尽くす。</span></button>
-        <button class="choice" type="button" data-diet="herb"><span class="cap">草食ではじめる</span><b>ろ過口</b><span>緑藻を吸い寄せて食べる。誰も殺さずに育てる。</span></button>
+        <button class="choice" type="button" data-diet="carn"><span class="cap" data-i18n="start.carn">肉食ではじめる</span><b data-i18n="part.stylet">吻針</b><span data-i18n="start.carn.d">生きた獲物に突き刺して、中身を吸い尽くす。</span></button>
+        <button class="choice" type="button" data-diet="herb"><span class="cap" data-i18n="start.herb">草食ではじめる</span><b data-i18n="part.filter">ろ過口</b><span data-i18n="start.herb.d">緑藻を吸い寄せて食べる。誰も殺さずに育てる。</span></button>
       </div>
       <dl class="keys">
-        <dt>マウス / タッチ</dt><dd>ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
-        <dt>Space</dt><dd>求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
-        <dt>クリック / Shift</dt><dd>ジェット噴射(ジェット装着時)</dd>
-        <dt>カーソルを重ねる</dt><dd>相手の大きさ・食性・パーツを読む</dd>
+        <dt data-i18n="key.move">マウス / タッチ</dt><dd data-i18n="key.move.d">ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
+        <dt>Space</dt><dd data-i18n="key.call.d">求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
+        <dt data-i18n="key.dash">クリック / Shift</dt><dd data-i18n="key.dash.d">ジェット噴射(ジェット装着時)</dd>
+        <dt data-i18n="key.hover">カーソルを重ねる</dt><dd data-i18n="key.hover.d">相手の大きさ・食性・パーツを読む</dd>
       </dl>
     </div>
   </section>
 
-  <section id="editor" class="sheet" aria-label="世代交代">
+  <section id="editor" class="sheet" data-i18n-aria="ed.cap" aria-label="世代交代">
     <div class="card">
       <div class="left">
-        <span class="cap">世代交代</span>
-        <h2>次の世代を設計する</h2>
+        <span class="cap" data-i18n="ed.cap">世代交代</span>
+        <h2 data-i18n="ed.h">次の世代を設計する</h2>
         <canvas id="preview" width="420" height="420"></canvas>
-        <div class="dna"><span class="cap">残りDNA</span><span class="num" id="dnaLeft">0</span></div>
+        <div class="dna"><span class="cap" data-i18n="ed.left">残りDNA</span><span class="num" id="dnaLeft">0</span></div>
         <div class="foot"><span class="cap" id="spdv">スピード 1/5</span><button class="btn" id="bDone" type="button">孵化する</button></div>
       </div>
       <div id="partlist"></div>
     </div>
   </section>
 
-  <section id="pause" class="sheet"><div class="card" style="grid-template-columns:1fr;width:min(360px,100%)"><div style="display:flex;flex-direction:column;gap:12px"><span class="cap">一時停止</span><h2>観察を中断中</h2><button class="btn" id="bResume" type="button">再開する</button><button class="btn" id="bRestart" type="button">最初からやり直す</button></div></div></section>
+  <section id="pause" class="sheet"><div class="card" style="grid-template-columns:1fr;width:min(360px,100%)"><div style="display:flex;flex-direction:column;gap:12px"><span class="cap" data-i18n="btn.pause">一時停止</span><h2 data-i18n="pause.h">観察を中断中</h2><button class="btn" id="bResume" type="button" data-i18n="pause.resume">再開する</button><button class="btn" id="bRestart" type="button" data-i18n="pause.restart">最初からやり直す</button><div class="langrow" style="margin-top:6px"><label class="cap" for="langSel2" data-i18n="lang">言語</label><select class="lang" id="langSel2"></select></div></div></div></section>
 
   <section id="result" class="sheet">
     <div class="card" style="grid-template-columns:1fr;width:min(520px,100%)">
       <div>
-        <span class="cap">しずくが乾きはじめた</span>
+        <span class="cap" data-i18n="res.cap">しずくが乾きはじめた</span>
         <h2 id="rTitle">乾眠に入った</h2>
         <p id="rLead" style="margin:8px 0 12px"></p>
         <dl class="stats" id="rStats"></dl>
         <ul class="badges" id="rBadges"></ul>
-        <div class="foot" style="margin-top:16px"><span></span><button class="btn" id="bAgain" type="button">もう一度しずくに戻る</button></div>
+        <div class="foot" style="margin-top:16px"><span></span><button class="btn" id="bAgain" type="button" data-i18n="res.again">もう一度しずくに戻る</button></div>
       </div>
     </div>
   </section>
 </div>
+<script src="js/i18n.js"></script>
 <script src="js/core.js"></script>
 <script src="js/draw.js"></script>
 <script src="js/world.js"></script>

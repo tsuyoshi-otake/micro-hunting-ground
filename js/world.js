@@ -2,23 +2,25 @@
 /* ---------- 種の定義 ----------
    R: 体の半径(絶対値)。プレイヤーとの比で 小/中/大/特大 が決まるので、育つと同じ種が獲物に変わる。 */
 const SP = {
-  tardi:   { name: 'クマムシ',       R: 14,  diet: 'omni', hp: MAX_HP, chain: 'tardi', gap: .62, hOff: 1.5, n: 6 },
-  para:    { name: 'ゾウリムシ',     R: 12,  diet: 'herb', hp: 2, spd: .74, turn: 3.2, sc: .9,  draw: dPara,    has: ['cilia'],    inn: [[-.2, 0, .9, .42, 14, 'green', .05, .11], [.3, 0, .6, .3, 5, 'pale', .05, .1]] },
-  rotiS:   { name: 'ウサギワムシ',   R: 13,  diet: 'herb', hp: 2, spd: .7,  turn: 4,   sc: .82, draw: dRoti,    has: [],           inn: [[-.42, 0, .5, .4, 12, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 5, 'pale', .04, .09]] },
-  didi:    { name: 'ディディニウム', R: 20,  diet: 'carn', hp: 3, spd: .8,  chase: .97, turn: 2.6, sc: .85, draw: dDidi, has: [],         inn: [[-.1, 0, .6, .5, 13, 'gut', .06, .15]] },
-  gastro:  { name: 'イタチムシ',     R: 20,  diet: 'herb', hp: 3, spd: .72, turn: 3,   sc: .8,  draw: dGastro,  has: ['spike'], spikeArc: 1.1, inn: [[-.4, 0, .5, .34, 10, 'green', .05, .12], [.6, 0, .3, .2, 4, 'pale', .04, .08]] },
-  roti:    { name: 'ツボワムシ',       R: 32,  diet: 'herb', hp: 4, spd: .8,  turn: 5,   sc: .82, draw: dRoti,    has: ['cilia'],    inn: [[-.42, 0, .5, .4, 15, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 6, 'pale', .04, .09]] },
-  nema:    { name: 'センチュウ',     R: 34,  diet: 'omni', hp: 4, spd: .78, chase: .94, turn: 2.4, chain: 'nema', gap: .42, hOff: 2.2, n: 13, has: ['pump'] },
-  amoeba:  { name: 'アメーバ',       R: 50,  diet: 'carn', hp: 6, spd: .4,  chase: .5,  turn: 2,  sc: 1,   draw: dAmoeba,  has: ['poison'],   inn: [[0, 0, .62, .62, 18, 'pale', .04, .1], [0, 0, .55, .55, 7, 'tox', .07, .13], [.1, -.1, .5, .5, 6, 'gut', .06, .12]] },
-  stentor: { name: 'ラッパムシ',     R: 50,  diet: 'herb', hp: 5, spd: .55, turn: 2.2, sc: .8,  draw: dStentor, has: ['electric'], inn: [[.1, 0, .6, .5, 12, 'blue', .06, .14], [.2, 0, .5, .45, 8, 'green', .06, .13]] },
-  cope:    { name: 'ケンミジンコ',   R: 80,  diet: 'carn', hp: 6, spd: .9,  chase: 1.0, turn: 2.4, sc: .72, draw: dCope,  has: ['jet'],      inn: [[.2, 0, .7, .32, 14, 'gut', .07, .16], [.5, 0, .4, .3, 6, 'pale', .05, .1]] },
-  daph:    { name: 'ミジンコ',       R: 80,  diet: 'herb', hp: 6, spd: .76, turn: 2.6, sc: .85, draw: dDaph,    has: [],           inn: [[-.35, .38, .45, .28, 5, 'gut', .13, .18], [-.2, -.3, .6, .4, 8, 'pale', .05, .11]] },
-  milne:   { name: 'オニクマムシ',   R: 125, diet: 'carn', hp: 8, spd: .82, chase: .98, turn: 2.2, chain: 'tardi', gap: .62, hOff: 1.5, n: 6, has: ['spike'], spikeArc: 1.9, build: { mouth: 'stylet', spike: 3, eye: 2 }, tint: 'rgba(224,196,168,.46)' },
+  tardi:   { R: 14,  diet: 'omni', hp: MAX_HP, chain: 'tardi', gap: .62, hOff: 1.5, n: 6 },
+  para:    { R: 12,  diet: 'herb', hp: 2, spd: .74, turn: 3.2, sc: .9,  draw: dPara,    has: ['cilia'],    inn: [[-.2, 0, .9, .42, 14, 'green', .05, .11], [.3, 0, .6, .3, 5, 'pale', .05, .1]] },
+  rotiS:   { R: 13,  diet: 'herb', hp: 2, spd: .7,  turn: 4,   sc: .82, draw: dRoti,    has: [],           inn: [[-.42, 0, .5, .4, 12, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 5, 'pale', .04, .09]] },
+  didi:    { R: 20,  diet: 'carn', hp: 3, spd: .8,  chase: .97, turn: 2.6, sc: .85, draw: dDidi, has: [],         inn: [[-.1, 0, .6, .5, 13, 'gut', .06, .15]] },
+  gastro:  { R: 20,  diet: 'herb', hp: 3, spd: .72, turn: 3,   sc: .8,  draw: dGastro,  has: ['spike'], spikeArc: 1.1, inn: [[-.4, 0, .5, .34, 10, 'green', .05, .12], [.6, 0, .3, .2, 4, 'pale', .04, .08]] },
+  roti:    { R: 32,  diet: 'herb', hp: 4, spd: .8,  turn: 5,   sc: .82, draw: dRoti,    has: ['cilia'],    inn: [[-.42, 0, .5, .4, 15, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 6, 'pale', .04, .09]] },
+  nema:    { R: 34,  diet: 'omni', hp: 4, spd: .78, chase: .94, turn: 2.4, chain: 'nema', gap: .42, hOff: 2.2, n: 13, has: ['pump'] },
+  amoeba:  { R: 50,  diet: 'carn', hp: 6, spd: .4,  chase: .5,  turn: 2,  sc: 1,   draw: dAmoeba,  has: ['poison'],   inn: [[0, 0, .62, .62, 18, 'pale', .04, .1], [0, 0, .55, .55, 7, 'tox', .07, .13], [.1, -.1, .5, .5, 6, 'gut', .06, .12]] },
+  stentor: { R: 50,  diet: 'herb', hp: 5, spd: .55, turn: 2.2, sc: .8,  draw: dStentor, has: ['electric'], inn: [[.1, 0, .6, .5, 12, 'blue', .06, .14], [.2, 0, .5, .45, 8, 'green', .06, .13]] },
+  cope:    { R: 80,  diet: 'carn', hp: 6, spd: .9,  chase: 1.0, turn: 2.4, sc: .72, draw: dCope,  has: ['jet'],      inn: [[.2, 0, .7, .32, 14, 'gut', .07, .16], [.5, 0, .4, .3, 6, 'pale', .05, .1]] },
+  daph:    { R: 80,  diet: 'herb', hp: 6, spd: .76, turn: 2.6, sc: .85, draw: dDaph,    has: [],           inn: [[-.35, .38, .45, .28, 5, 'gut', .13, .18], [-.2, -.3, .6, .4, 8, 'pale', .05, .11]] },
+  milne:   { R: 125, diet: 'carn', hp: 8, spd: .82, chase: .98, turn: 2.2, chain: 'tardi', gap: .62, hOff: 1.5, n: 6, has: ['spike'], spikeArc: 1.9, build: { mouth: 'stylet', spike: 3, eye: 2 }, tint: 'rgba(224,196,168,.46)' },
 };
 for (const id in SP) SP[id].id = id;
 const NPC_IDS = Object.keys(SP).filter(i => i !== 'tardi');
-const CLASS_NAME = ['小', '中', '大', '特大'];
-const DIET_NAME = { herb: '草食', carn: '肉食', omni: '雑食' };
+const CLASS_KEY = ['cls.0', 'cls.1', 'cls.2', 'cls.3'];
+const DIET_KEY = { herb: 'diet.herb', carn: 'diet.carn', omni: 'diet.omni' };
+const className = i => tt(CLASS_KEY[i]);
+const dietName = d => tt(DIET_KEY[d]);
 const classByRatio = r => r < .75 ? 0 : r < 1.35 ? 1 : r < 2.6 ? 2 : 3;
 const classOf = (c, ref) => classByRatio(c.R / (ref || G.player).R);
 

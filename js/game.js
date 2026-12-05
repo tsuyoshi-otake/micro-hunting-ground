@@ -31,7 +31,7 @@ function startGrow() {
   releaseLatch();
   G.grow = { t: 0, mix: 0, from: p.R, to: STAGES[G.stage + 1].R, z0: G.cam.zoom, old: G.stage };
   G.stage++; G.pts = 0; G.spikeGift = false; p.inv = 4;
-  SFX.play('grow'); toast('成長した', `対物レンズを ${STAGES[G.stage].lens} に切り替え。まわりの大きさが変わる`);
+  SFX.play('grow'); toast(tt('toast.grow'), tt('toast.grow.d', { lens: STAGES[G.stage].lens }));
 }
 function updateGrow(dt) {
   const g = G.grow, p = G.player; g.t += dt;
@@ -77,7 +77,7 @@ function kill(c, how, by) {
 function killPlayer() {
   const p = G.player; if (p.dead) return;
   releaseLatch(); p.dead = true; p.fade = 1; p.respawn = 1.9; p.hp = 0; G.deaths++; SFX.play('die');
-  toast('食べられた', '卵からやり直す。失うものはない');
+  toast(tt('toast.eaten'), tt('toast.eaten.d'));
 }
 function respawn() {
   const p = G.player, vr = viewRadius();
@@ -139,7 +139,7 @@ function updatePlayer(dt) {
   G.pSpeed = p.R * (3.4 + .7 * Math.max(1, sp));
   p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
   vmax *= 1 - mossDrag(p) * p.onMoss;
-  if (p.onMoss > .8 && G.mode === 'play' && G.playT > 6) hintOnce('moss', '', 'コケの上では動きが鈍る。体が大きい相手ほど葉に絡まって遅くなる');
+  if (p.onMoss > .8 && G.mode === 'play' && G.playT > 6) hintOnce('moss', '', tt('toast.moss.d'));
   if (p.latch) { vmax *= .4; turn *= .5; }
   if (p.stun > 0 || G.grow) thr = 0;
   if (p.dashT > 0) { vmax *= 2.5; thr = 1; }
@@ -183,7 +183,7 @@ function feed(p, dt) {
     const ratio = v.R / p.R;
     if (ratio >= 2.6) break;
     p.jab = 1; SFX.play('pierce');
-    if (hasSpike(v) && spikeFacing(v, p)) { damage(p, 1, v); knock(p, v, p.R * 9); p.biteCd = .8; fx({ k: 'text', x: p.x, y: p.y - p.R * 1.5, s: 'スパイク!', life: .9 }); break; }
+    if (hasSpike(v) && spikeFacing(v, p)) { damage(p, 1, v); knock(p, v, p.R * 9); p.biteCd = .8; fx({ k: 'text', x: p.x, y: p.y - p.R * 1.5, s: tt('fx.spike'), life: .9 }); break; }
     if (v.has.electric && !b.electric && v.ecd <= 0) { v.ecd = 4; shock(v, v.R * 2.2); knock(p, v, p.R * 8); p.biteCd = .8; break; }
     if (ratio >= 1.35) { damage(v, 1, p); knock(p, v, p.R * 7); p.biteCd = .8; if (v.sp.diet !== 'herb') { v.rest = 0; } else v.flee = 2; break; }
     p.latch = v; v.held = p; v.heldRel = angDiff(p.a, v.a); v.worth = ratio < .75 ? 2 : 4;
@@ -227,7 +227,7 @@ function decide(c) {
   else if (threat) { c.state = 'flee'; c.target = threat; }
   else if (food) { c.state = food.cells ? 'graze' : 'chase'; c.target = food; }
   else { c.state = 'wander'; c.target = null; }
-  if (c.state === 'chase' && c.target === p && !(was === 'chase' && wasT === p)) { c.chaseT = 0; hintOnce('chase', '見つかった', '自分より大きい肉食は追ってくる。噛まれると体力の半分を失う'); const m = mouthOf(c); SFX.play('alert'); for (let i = 0; i < 2; i++) fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .2, r1: c.R * (1 + i * .6), life: .5 + i * .2, col: '150,40,30', w: 2 }); }
+  if (c.state === 'chase' && c.target === p && !(was === 'chase' && wasT === p)) { c.chaseT = 0; hintOnce('chase', tt('toast.chase'), tt('toast.chase.d')); const m = mouthOf(c); SFX.play('alert'); for (let i = 0; i < 2; i++) fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .2, r1: c.R * (1 + i * .6), life: .5 + i * .2, col: '150,40,30', w: 2 }); }
 }
 function updateNPC(c, dt) {
   const p = G.player, pR = STAGES[G.stage].R;
@@ -277,7 +277,7 @@ function bite(c, t) {
   c.cd = 1.5; SFX.play('bite');
   const m = mouthOf(c);
   fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .15, r1: c.R * .7, life: .3, col: '150,40,30', w: 2 });
-  if (hasSpike(t) && spikeFacing(t, c) && c.R / t.R < 2.6 && t.R / c.R < 2.6) { damage(c, 1, t); knock(c, t, c.R * 8); c.rest = 2.5; fx({ k: 'text', x: m.x, y: m.y - c.R, s: 'スパイク!', life: .9 }); return; }
+  if (hasSpike(t) && spikeFacing(t, c) && c.R / t.R < 2.6 && t.R / c.R < 2.6) { damage(c, 1, t); knock(c, t, c.R * 8); c.rest = 2.5; fx({ k: 'text', x: m.x, y: m.y - c.R, s: tt('fx.spike'), life: .9 }); return; }
   if (t.isPlayer && t.inv > 0) return;
   const ratio = t.R / c.R;
   if (ratio < .5 || (ratio < .75 && !t.isPlayer)) {
@@ -310,7 +310,7 @@ function callMate() {
     const vr = viewRadius(), a = rnd(TAU);
     const m = G.mate = mkCreature('tardi', p.x + Math.cos(a) * vr * .8, p.y + Math.sin(a) * vr * .8, { R: p.R, exact: true, build: Object.assign({}, p.build) });
     m.tint = 'rgba(232,214,214,.48)'; G.creatures.push(m);
-    toast('', '相手が近づいてくる。触れると世代交代');
+    toast('', tt('toast.mate.d'));
   }
 }
 function updateMate(m, dt) {
@@ -333,7 +333,7 @@ function updateOrbs(dt) {
   const p = G.player, pR = STAGES[G.stage].R;
   for (const o of G.orbs) if (!p.dead && hitsBody(p, o.x, o.y, o.r + p.R * .5)) {
     o.got = true; G.unlocked[o.part] = 1; G.newPart = true; SFX.play('part');
-    toast('新しいパーツ', `${PARTS[o.part].name} を手に入れた。求愛コールで付け替えられる`);
+    toast(tt('toast.part'), tt('toast.part.d', { name: partName(o.part) }));
     fx({ k: 'ring', x: o.x, y: o.y, r0: o.r, r1: o.r * 6, life: .7, col: '60,170,200', w: 2 });
   }
   G.orbs = G.orbs.filter(o => !o.got && hyp(o.x - p.x, o.y - p.y) < viewRadius() * 4);
@@ -341,7 +341,7 @@ function updateOrbs(dt) {
   // ステージ2で3つ食べるとスパイクが流れてくる
   if (G.stage === 1 && G.pts >= 3 && !G.spikeGift && !G.unlocked.spike && !G.orbs.some(o => o.part === 'spike')) {
     G.spikeGift = true; G.orbs.push({ x: p.x + Math.cos(p.a) * p.R * 9, y: p.y + Math.sin(p.a) * p.R * 9, r: p.R * .34, part: 'spike' });
-    toast('', '鉱物のかけらが流れてきた。何か入っている');
+    toast('', tt('toast.meteor.d'));
   }
   G.orbT -= dt;
   if (G.orbT <= 0) {

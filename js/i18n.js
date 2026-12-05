@@ -1,0 +1,250 @@
+'use strict';
+/* ---------- 多言語化 ----------
+   各キーに 7 言語を同じ順で並べる: ja, en, zh-Hans, zh-Hant, ko, es, pt-BR。
+   {name} のような波かっこは差し込み。どの言語でも同じ差し込みを使う(tools/check-i18n.js で検査する)。 */
+const LANGS = [
+  { code: 'ja', hash: 'ja', name: '日本語' },
+  { code: 'en', hash: 'en', name: 'English' },
+  { code: 'zh-Hans', hash: 'zh-hans', name: '简体中文' },
+  { code: 'zh-Hant', hash: 'zh-hant', name: '繁體中文' },
+  { code: 'ko', hash: 'ko', name: '한국어' },
+  { code: 'es', hash: 'es', name: 'Español' },
+  { code: 'pt-BR', hash: 'pt-br', name: 'Português (Brasil)' },
+];
+/* 日本語のフォントは index.html で常に読み込む。ほかの言語は選ばれたときに足す */
+const LATIN_FONTS = 'family=Newsreader:opsz,wght@6..72,600;6..72,800&family=IBM+Plex+Sans:wght@400;500;700';
+const LANG_FONTS = {
+  'en': LATIN_FONTS, 'es': LATIN_FONTS, 'pt-BR': LATIN_FONTS,
+  'zh-Hans': 'family=Noto+Serif+SC:wght@600;800&family=Noto+Sans+SC:wght@400;500;700',
+  'zh-Hant': 'family=Noto+Serif+TC:wght@600;800&family=Noto+Sans+TC:wght@400;500;700',
+  'ko': 'family=Noto+Serif+KR:wght@600;800&family=Noto+Sans+KR:wght@400;500;700',
+};
+
+const STR = {
+  /* タイトル */
+  'title': ['ミクロの狩場', 'Micro Hunting Ground', '微观猎场', '微觀獵場', '마이크로 사냥터', 'Coto microscópico', 'Caçada microscópica'],
+  'lead': [
+    'コケのしずくの中で、クマムシになって食べて育つ。小さいものは食べ、大きいものからは逃げる。育つと対物レンズが切り替わり、さっきまでの天敵が獲物になる。',
+    'You are a tardigrade in a droplet of water on moss. Eat to grow: eat what is smaller, flee what is bigger. Each time you grow, the microscope switches to a lower-power lens, and the predators you fled become your prey.',
+    '你是一只生活在苔藓水滴里的水熊虫，靠进食长大。吃掉比你小的，逃离比你大的。每长大一次，显微镜就换成更低倍的物镜，刚才还在追你的天敌就成了猎物。',
+    '你是一隻生活在苔蘚水滴裡的水熊蟲，靠進食長大。吃掉比你小的，逃離比你大的。每長大一次，顯微鏡就換成更低倍的物鏡，剛才還在追你的天敵就成了獵物。',
+    '이끼 위 물방울 속에서 물곰이 되어 먹고 자란다. 작은 것은 먹고, 큰 것에게서는 도망친다. 자랄 때마다 현미경의 대물렌즈가 바뀌고, 방금 전까지의 천적이 먹잇감이 된다.',
+    'Eres un tardígrado en una gota de agua sobre el musgo. Come para crecer: come lo que sea más pequeño y huye de lo que sea más grande. Cada vez que creces, el microscopio cambia a un objetivo de menor aumento y los depredadores de los que huías se vuelven tu presa.',
+    'Você é um tardígrado numa gota d\'água sobre o musgo. Coma para crescer: coma o que for menor e fuja do que for maior. A cada crescimento, o microscópio troca para uma objetiva de menor aumento, e os predadores de quem você fugia viram suas presas.'],
+  'start.carn': ['肉食ではじめる', 'Start as a carnivore', '以肉食开局', '以肉食開局', '육식으로 시작', 'Empezar como carnívoro', 'Começar como carnívoro'],
+  'start.carn.d': ['生きた獲物に突き刺して、中身を吸い尽くす。', 'Pierce live prey and suck out everything inside.', '刺入活的猎物，把里面吸干。', '刺入活的獵物，把裡面吸乾。', '살아 있는 먹이에 찔러 넣어 속을 빨아들인다.', 'Atraviesa presas vivas y sórbeles todo el interior.', 'Perfure presas vivas e sugue todo o conteúdo.'],
+  'start.herb': ['草食ではじめる', 'Start as a herbivore', '以草食开局', '以草食開局', '초식으로 시작', 'Empezar como herbívoro', 'Começar como herbívoro'],
+  'start.herb.d': ['緑藻を吸い寄せて食べる。誰も殺さずに育てる。', 'Draw in green algae and eat them. Grow without killing anyone.', '把绿藻吸过来吃掉。不杀生也能长大。', '把綠藻吸過來吃掉。不殺生也能長大。', '녹조류를 빨아들여 먹는다. 아무도 죽이지 않고 자랄 수 있다.', 'Atrae y come algas verdes. Crece sin matar a nadie.', 'Atraia e coma algas verdes. Cresça sem matar ninguém.'],
+  'key.move': ['マウス / タッチ', 'Mouse / Touch', '鼠标 / 触摸', '滑鼠 / 觸控', '마우스 / 터치', 'Ratón / Táctil', 'Mouse / Toque'],
+  'key.move.d': ['ポインタの方向へ泳ぐ(WASD・矢印キーでも可)', 'Swim toward the pointer (WASD or arrow keys also work)', '朝指针方向游动(也可用 WASD 或方向键)', '朝指標方向游動(也可用 WASD 或方向鍵)', '포인터 방향으로 헤엄친다(WASD·방향키도 가능)', 'Nada hacia el puntero (también WASD o flechas)', 'Nade em direção ao ponteiro (WASD ou setas também funcionam)'],
+  'key.call.d': ['求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える', 'Mating call. Touch your partner to start a new generation and swap parts with DNA', '求偶呼唤。碰到对方就会传代，可以用 DNA 更换部件', '求偶呼喚。碰到對方就會傳代，可以用 DNA 更換部件', '구애 신호. 상대와 닿으면 세대가 바뀌고, DNA로 부품을 바꿔 단다', 'Llamada de apareamiento. Al tocar a tu pareja nace una nueva generación y cambias partes con ADN', 'Chamado de acasalamento. Ao tocar o parceiro nasce uma nova geração e você troca partes com DNA'],
+  'key.dash': ['クリック / Shift', 'Click / Shift', '点击 / Shift', '點擊 / Shift', '클릭 / Shift', 'Clic / Shift', 'Clique / Shift'],
+  'key.dash.d': ['ジェット噴射(ジェット装着時)', 'Jet burst (with a Jet equipped)', '喷射冲刺(装备喷射时)', '噴射衝刺(裝備噴射時)', '제트 분사(제트 장착 시)', 'Impulso a chorro (con el Chorro equipado)', 'Impulso a jato (com o Jato equipado)'],
+  'key.hover': ['カーソルを重ねる', 'Hover', '悬停光标', '游標停留', '커서 올리기', 'Pasar el cursor', 'Passar o cursor'],
+  'key.hover.d': ['相手の大きさ・食性・パーツを読む', 'Read a creature\'s size, diet and parts', '查看对方的大小、食性和部件', '查看對方的大小、食性和部件', '상대의 크기·식성·부품을 확인한다', 'Consulta el tamaño, la dieta y las partes de otro ser', 'Veja o tamanho, a dieta e as partes de outro ser'],
+  'lang': ['言語', 'Language', '语言', '語言', '언어', 'Idioma', 'Idioma'],
+
+  /* 画面上の表示 */
+  'canvas': ['顕微鏡の視野。クマムシを操作して獲物を狩る', 'Microscope view. Steer a tardigrade and hunt prey', '显微镜视野。操控水熊虫捕猎', '顯微鏡視野。操控水熊蟲捕獵', '현미경 시야. 물곰을 조종해 먹이를 사냥한다', 'Vista del microscopio. Guía a un tardígrado y caza presas', 'Visão do microscópio. Guie um tardígrado e cace presas'],
+  'hud.specimen': ['標本', 'Specimen', '标本', '標本', '표본', 'Muestra', 'Amostra'],
+  'hud.gen': ['第{n}世代', 'Generation {n}', '第{n}代', '第{n}代', '{n}세대', 'Generación {n}', 'Geração {n}'],
+  'hud.hp': ['体力', 'Health', '体力', '體力', '체력', 'Salud', 'Vida'],
+  'hud.lens': ['対物レンズ', 'Objective', '物镜', '物鏡', '대물렌즈', 'Objetivo', 'Objetiva'],
+  'hud.gauge': ['進化ゲージ', 'Evolution', '进化进度', '進化進度', '진화 게이지', 'Evolución', 'Evolução'],
+  'dna': ['DNA', 'DNA', 'DNA', 'DNA', 'DNA', 'ADN', 'DNA'],
+  'hud.dna.title': ['未使用 / これまでに得たDNA', 'Unspent / total DNA earned', '未使用 / 累计获得的 DNA', '未使用 / 累計獲得的 DNA', '미사용 / 지금까지 얻은 DNA', 'Sin gastar / ADN total obtenido', 'Não gasto / DNA total obtido'],
+  'hud.diet.title': ['緑=植物 / 茶=動物', 'Green = plants / Brown = animals', '绿 = 植物 / 棕 = 动物', '綠 = 植物 / 棕 = 動物', '초록 = 식물 / 갈색 = 동물', 'Verde = plantas / Marrón = animales', 'Verde = plantas / Marrom = animais'],
+  'btn.sound.on': ['音 ON', 'Sound on', '声音 开', '聲音 開', '소리 켬', 'Sonido sí', 'Som ligado'],
+  'btn.sound.off': ['音 OFF', 'Sound off', '声音 关', '聲音 關', '소리 끔', 'Sonido no', 'Som desligado'],
+  'btn.pause': ['一時停止', 'Pause', '暂停', '暫停', '일시정지', 'Pausa', 'Pausar'],
+  'btn.call': ['求愛コール', 'Mating call', '求偶呼唤', '求偶呼喚', '구애 신호', 'Llamar pareja', 'Chamar parceiro'],
+  'kbd.click': ['クリック', 'Click', '点击', '點擊', '클릭', 'Clic', 'Clique'],
+
+  /* 世代交代のエディタ */
+  'ed.cap': ['世代交代', 'New generation', '传代', '傳代', '세대 교체', 'Nueva generación', 'Nova geração'],
+  'ed.h': ['次の世代を設計する', 'Design the next generation', '设计下一代', '設計下一代', '다음 세대를 설계한다', 'Diseña la siguiente generación', 'Projete a próxima geração'],
+  'ed.left': ['残りDNA', 'DNA left', '剩余 DNA', '剩餘 DNA', '남은 DNA', 'ADN restante', 'DNA restante'],
+  'ed.speed': ['スピード {n}/{max}', 'Speed {n}/{max}', '速度 {n}/{max}', '速度 {n}/{max}', '속도 {n}/{max}', 'Velocidad {n}/{max}', 'Velocidade {n}/{max}'],
+  'ed.done': ['孵化する', 'Hatch', '孵化', '孵化', '부화하기', 'Eclosionar', 'Eclodir'],
+  'ed.short': ['DNAが足りない', 'Not enough DNA', 'DNA 不足', 'DNA 不足', 'DNA 부족', 'ADN insuficiente', 'DNA insuficiente'],
+  'ed.locked': ['未発見', 'Not found yet', '未发现', '未發現', '미발견', 'Sin descubrir', 'Não descoberto'],
+  'ed.cost': ['DNA {n}', 'DNA {n}', 'DNA {n}', 'DNA {n}', 'DNA {n}', 'ADN {n}', 'DNA {n}'],
+  'ed.choose': ['{name}を選ぶ', 'Choose {name}', '选择{name}', '選擇{name}', '{name} 선택', 'Elegir: {name}', 'Escolher: {name}'],
+  'ed.dec': ['{name}を減らす', 'One less {name}', '减少{name}', '減少{name}', '{name} 줄이기', 'Quitar uno: {name}', 'Remover um: {name}'],
+  'ed.inc': ['{name}を増やす', 'One more {name}', '增加{name}', '增加{name}', '{name} 늘리기', 'Añadir uno: {name}', 'Adicionar um: {name}'],
+  'grp.mouth': ['口(必須)', 'Mouth (required)', '口器(必需)', '口器(必需)', '입(필수)', 'Boca (obligatoria)', 'Boca (obrigatória)'],
+  'grp.weapon': ['武器', 'Weapons', '武器', '武器', '무기', 'Armas', 'Armas'],
+  'grp.move': ['移動(スピード合計の上限は{max})', 'Movement (total speed up to {max})', '移动(速度合计上限为 {max})', '移動(速度合計上限為 {max})', '이동(속도 합계 최대 {max})', 'Movimiento (velocidad total máx. {max})', 'Movimento (velocidade total máx. {max})'],
+  'grp.eye': ['目', 'Eyes', '眼睛', '眼睛', '눈', 'Ojos', 'Olhos'],
+
+  /* パーツ */
+  'part.stylet': ['吻針', 'Stylet', '口针', '口針', '구침', 'Estilete', 'Estilete'],
+  'part.stylet.d': ['肉食。生きた獲物に突き刺して中身を吸う。漂う内容物は食べられない。', 'Carnivore. Pierce live prey and suck out its insides. Cannot eat drifting remains.', '肉食。刺入活猎物吸食内容物。无法吃漂浮的残渣。', '肉食。刺入活獵物吸食內容物。無法吃漂浮的殘渣。', '육식. 살아 있는 먹이를 찔러 속을 빨아 먹는다. 떠다니는 잔해는 먹지 못한다.', 'Carnívoro. Atraviesa presas vivas y sorbe su interior. No puede comer restos a la deriva.', 'Carnívoro. Perfura presas vivas e suga o interior. Não come restos à deriva.'],
+  'part.filter': ['ろ過口', 'Filter mouth', '滤食口', '濾食口', '여과 입', 'Boca filtradora', 'Boca filtradora'],
+  'part.filter.d': ['草食。前方の緑藻を吸い寄せて食べる。攻撃力はない。', 'Herbivore. Draws in the green algae ahead of it and eats them. No attack power.', '草食。把前方的绿藻吸过来吃掉。没有攻击力。', '草食。把前方的綠藻吸過來吃掉。沒有攻擊力。', '초식. 앞쪽의 녹조류를 빨아들여 먹는다. 공격력은 없다.', 'Herbívoro. Atrae y come las algas verdes que tiene delante. Sin poder de ataque.', 'Herbívoro. Atrai e come as algas verdes à frente. Sem poder de ataque.'],
+  'part.pump': ['咽頭ポンプ', 'Pharyngeal pump', '咽泵', '咽泵', '인두 펌프', 'Bomba faríngea', 'Bomba faríngea'],
+  'part.pump.d': ['雑食。獲物も緑藻も、漂う内容物も吸える。', 'Omnivore. Sucks up prey, green algae and drifting remains alike.', '杂食。猎物、绿藻和漂浮的残渣都能吸食。', '雜食。獵物、綠藻和漂浮的殘渣都能吸食。', '잡식. 먹이도 녹조류도 떠다니는 잔해도 빨아 먹는다.', 'Omnívoro. Sorbe presas, algas verdes y restos a la deriva.', 'Onívoro. Suga presas, algas verdes e restos à deriva.'],
+  'part.spike': ['スパイク', 'Spike', '尖刺', '尖刺', '가시', 'Púa', 'Espinho'],
+  'part.spike.d': ['触れた相手を傷つける。1本目は尻、2本目からは左右。', 'Hurts anything that touches it. The first goes on the rear, the next ones on the sides.', '伤害碰到它的对手。第一根装在尾部，之后装在左右两侧。', '傷害碰到它的對手。第一根裝在尾部，之後裝在左右兩側。', '닿은 상대에게 상처를 입힌다. 첫 번째는 꼬리, 두 번째부터는 좌우에 붙는다.', 'Hiere a quien la toque. La primera va atrás; las siguientes, a los lados.', 'Fere quem encostar. O primeiro vai na traseira; os seguintes, nas laterais.'],
+  'part.poison': ['ポイズン', 'Poison', '毒素', '毒素', '독', 'Veneno', 'Veneno'],
+  'part.poison.d': ['敵が近づくと毒の霧を吐く。大型は怯むだけ。2つで霧が広がり威力も上がる。', 'Releases a poison cloud when an enemy comes close. Large ones only flinch. Two make the cloud wider and stronger.', '敌人靠近时喷出毒雾。大型对手只会退缩。装两个毒雾范围更大、威力更强。', '敵人靠近時噴出毒霧。大型對手只會退縮。裝兩個毒霧範圍更大、威力更強。', '적이 다가오면 독 안개를 내뿜는다. 큰 상대는 움찔할 뿐이다. 2개면 안개가 넓어지고 위력도 오른다.', 'Suelta una nube tóxica cuando se acerca un enemigo. Los grandes solo se asustan. Con dos, la nube es más amplia y fuerte.', 'Solta uma nuvem tóxica quando um inimigo se aproxima. Os grandes só recuam. Com dois, a nuvem fica maior e mais forte.'],
+  'part.electric': ['エレクトリック', 'Electric', '电击', '電擊', '전기', 'Eléctrico', 'Elétrico'],
+  'part.electric.d': ['近くの相手を傷つけて痺れさせる。再充填は1個で長く、2個で短く、3個でほぼゼロ。', 'Hurts and stuns anything nearby. Recharge is long with one, short with two and almost instant with three.', '伤害并麻痹附近的对手。装一个充能慢，两个较快，三个几乎无需等待。', '傷害並麻痺附近的對手。裝一個充能慢，兩個較快，三個幾乎無需等待。', '근처의 상대를 다치게 하고 마비시킨다. 재충전은 1개면 길고, 2개면 짧고, 3개면 거의 없다.', 'Hiere y paraliza a quien esté cerca. Recarga larga con uno, corta con dos y casi inmediata con tres.', 'Fere e paralisa quem estiver perto. Recarga longa com um, curta com dois e quase imediata com três.'],
+  'part.flagella': ['フラジェラ', 'Flagellum', '鞭毛', '鞭毛', '편모', 'Flagelo', 'Flagelo'],
+  'part.flagella.d': ['スピード+1。', 'Speed +1.', '速度 +1。', '速度 +1。', '속도 +1.', 'Velocidad +1.', 'Velocidade +1.'],
+  'part.cilia': ['シリア', 'Cilia', '纤毛', '纖毛', '섬모', 'Cilios', 'Cílios'],
+  'part.cilia.d': ['スピード+1、すばやく旋回できる。1つで十分。', 'Speed +1 and quick turns. One is enough.', '速度 +1，转向灵活。一个就够了。', '速度 +1，轉向靈活。一個就夠了。', '속도 +1, 빠르게 방향을 튼다. 1개면 충분하다.', 'Velocidad +1 y giros rápidos. Con uno basta.', 'Velocidade +1 e curvas rápidas. Um basta.'],
+  'part.jet': ['ジェット', 'Jet', '喷射', '噴射', '제트', 'Chorro', 'Jato'],
+  'part.jet.d': ['スピード+2。クリックで噴射して一気に進む。', 'Speed +2. Click to burst forward.', '速度 +2。点击即可喷射冲刺。', '速度 +2。點擊即可噴射衝刺。', '속도 +2. 클릭하면 분사해 단숨에 나아간다.', 'Velocidad +2. Haz clic para impulsarte.', 'Velocidade +2. Clique para disparar à frente.'],
+  'part.eye': ['眼点', 'Eyespot', '眼点', '眼點', '안점', 'Mancha ocular', 'Mancha ocular'],
+  'part.eye.d': ['視力。外すと視野が狭くなる。', 'Sight. Remove it and your field of view narrows.', '视力。拆掉后视野会变窄。', '視力。拆掉後視野會變窄。', '시력. 떼면 시야가 좁아진다.', 'Visión. Sin ella, tu campo visual se reduce.', 'Visão. Sem ela, seu campo de visão diminui.'],
+
+  /* 生き物 */
+  'sp.tardi': ['クマムシ', 'Tardigrade', '水熊虫', '水熊蟲', '물곰', 'Tardígrado', 'Tardígrado'],
+  'sp.para': ['ゾウリムシ', 'Paramecium', '草履虫', '草履蟲', '짚신벌레', 'Paramecio', 'Paramécio'],
+  'sp.rotiS': ['ウサギワムシ', 'Small rotifer', '小轮虫', '小輪蟲', '작은 윤충', 'Rotífero pequeño', 'Rotífero pequeno'],
+  'sp.didi': ['ディディニウム', 'Didinium', '栉毛虫', '櫛毛蟲', '디디니움', 'Didinium', 'Didinium'],
+  'sp.gastro': ['イタチムシ', 'Gastrotrich', '腹毛虫', '腹毛蟲', '복모충', 'Gastrotrico', 'Gastrótrico'],
+  'sp.roti': ['ツボワムシ', 'Rotifer', '臂尾轮虫', '臂尾輪蟲', '윤충', 'Rotífero', 'Rotífero'],
+  'sp.nema': ['センチュウ', 'Nematode', '线虫', '線蟲', '선충', 'Nematodo', 'Nematoide'],
+  'sp.amoeba': ['アメーバ', 'Amoeba', '变形虫', '變形蟲', '아메바', 'Ameba', 'Ameba'],
+  'sp.stentor': ['ラッパムシ', 'Stentor', '喇叭虫', '喇叭蟲', '나팔벌레', 'Stentor', 'Stentor'],
+  'sp.cope': ['ケンミジンコ', 'Copepod', '剑水蚤', '劍水蚤', '검물벼룩', 'Copépodo', 'Copépode'],
+  'sp.daph': ['ミジンコ', 'Water flea', '水蚤', '水蚤', '물벼룩', 'Pulga de agua', 'Pulga-d\'água'],
+  'sp.milne': ['オニクマムシ', 'Milnesium', '肉食水熊虫', '肉食水熊蟲', '육식 물곰', 'Milnesium', 'Milnesium'],
+  'cls.0': ['小', 'Small', '小', '小', '소형', 'Pequeño', 'Pequeno'],
+  'cls.1': ['中', 'Medium', '中', '中', '중형', 'Mediano', 'Médio'],
+  'cls.2': ['大', 'Large', '大', '大', '대형', 'Grande', 'Grande'],
+  'cls.3': ['特大', 'Huge', '特大', '特大', '초대형', 'Enorme', 'Enorme'],
+  'diet.herb': ['草食', 'Herbivore', '草食', '草食', '초식', 'Herbívoro', 'Herbívoro'],
+  'diet.carn': ['肉食', 'Carnivore', '肉食', '肉食', '육식', 'Carnívoro', 'Carnívoro'],
+  'diet.omni': ['雑食', 'Omnivore', '杂食', '雜食', '잡식', 'Omnívoro', 'Onívoro'],
+
+  /* カーソルを重ねたときの説明 */
+  'tip.kind': ['{cls}・{diet}', '{cls} · {diet}', '{cls} · {diet}', '{cls} · {diet}', '{cls} · {diet}', '{cls} · {diet}', '{cls} · {diet}'],
+  'tip.parts': ['パーツ: {list}', 'Parts: {list}', '部件：{list}', '部件：{list}', '부품: {list}', 'Partes: {list}', 'Partes: {list}'],
+  'tip.sep': ['・', ', ', '、', '、', ', ', ', ', ', '],
+  'tip.none': ['なし', 'none', '无', '無', '없음', 'ninguna', 'nenhuma'],
+  'tip.huge.herb': ['襲ってはこない。大きすぎて吸えない', 'Won\'t attack. Too big to feed on', '不会攻击你。太大了吸不动', '不會攻擊你。太大了吸不動', '공격하지 않는다. 너무 커서 빨아 먹을 수 없다', 'No ataca. Demasiado grande para sorberlo', 'Não ataca. Grande demais para sugar'],
+  'tip.huge.carn': ['近づくと一口で食べられる', 'Get close and it swallows you in one gulp', '靠近会被一口吞掉', '靠近會被一口吞掉', '다가가면 한입에 먹힌다', 'Si te acercas, te traga de un bocado', 'Se chegar perto, ele te engole de uma vez'],
+  'tip.big.herb': ['大きすぎて吸えない', 'Too big to feed on', '太大了吸不动', '太大了吸不動', '너무 커서 빨아 먹을 수 없다', 'Demasiado grande para sorberlo', 'Grande demais para sugar'],
+  'tip.big.carn': ['追ってくる。噛まれると体力の半分を失う', 'It will chase you. A bite takes half your health', '会追过来。被咬一口会失去一半体力', '會追過來。被咬一口會失去一半體力', '쫓아온다. 물리면 체력의 절반을 잃는다', 'Te perseguirá. Un mordisco te quita la mitad de la salud', 'Vai te perseguir. Uma mordida tira metade da sua vida'],
+  'tip.small.meat': ['ひと刺しで吸い尽くせる', 'One stab drains it', '一刺就能吸干', '一刺就能吸乾', '한 번 찌르면 다 빨아 먹을 수 있다', 'Un pinchazo basta para vaciarlo', 'Uma picada basta para esvaziá-lo'],
+  'tip.mid.meat': ['刺して吸える。スパイクの向きに注意', 'You can pierce and feed. Watch which way its spikes face', '可以刺入吸食。注意尖刺的朝向', '可以刺入吸食。注意尖刺的朝向', '찔러서 빨아 먹을 수 있다. 가시 방향에 주의', 'Puedes atravesarlo y sorber. Cuidado con hacia dónde apuntan sus púas', 'Dá para perfurar e sugar. Cuidado com a direção dos espinhos'],
+  'tip.harmless': ['害はない', 'Harmless', '无害', '無害', '해롭지 않다', 'Inofensivo', 'Inofensivo'],
+  'tip.rival': ['同じ大きさのライバル', 'A rival your size', '同等大小的对手', '同等大小的對手', '같은 크기의 라이벌', 'Un rival de tu tamaño', 'Um rival do seu tamanho'],
+
+  /* お知らせ */
+  'toast.start.carn': ['肉食のクマムシ', 'Carnivorous tardigrade', '肉食水熊虫', '肉食水熊蟲', '육식 물곰', 'Tardígrado carnívoro', 'Tardígrado carnívoro'],
+  'toast.start.carn.d': ['自分より小さい相手に口先を当てると、突き刺して吸う', 'Touch anything smaller than you with your mouth to pierce it and feed', '用口器碰到比你小的对手，就会刺入吸食', '用口器碰到比你小的對手，就會刺入吸食', '나보다 작은 상대에게 입 끝을 대면 찔러서 빨아 먹는다', 'Toca con la boca a cualquier ser más pequeño para atravesarlo y sorberlo', 'Encoste a boca em qualquer ser menor para perfurá-lo e sugá-lo'],
+  'toast.start.herb': ['草食のクマムシ', 'Herbivorous tardigrade', '草食水熊虫', '草食水熊蟲', '초식 물곰', 'Tardígrado herbívoro', 'Tardígrado herbívoro'],
+  'toast.start.herb.d': ['緑藻に口を向けると吸い寄せて食べる。大きい相手からは逃げる', 'Point your mouth at green algae to draw them in. Flee from anything bigger', '把口对准绿藻就能吸过来吃掉。遇到大的就逃', '把口對準綠藻就能吸過來吃掉。遇到大的就逃', '녹조류에 입을 향하면 빨아들여 먹는다. 큰 상대에게서는 도망친다', 'Apunta la boca a las algas verdes para atraerlas. Huye de todo lo que sea más grande', 'Aponte a boca para as algas verdes para atraí-las. Fuja de tudo o que for maior'],
+  'toast.grow': ['成長した', 'You grew', '长大了', '長大了', '성장했다', 'Has crecido', 'Você cresceu'],
+  'toast.grow.d': ['対物レンズを {lens} に切り替え。まわりの大きさが変わる', 'Switching to the {lens} objective. Everything around you changes size', '物镜切换为 {lens}。周围的大小都变了', '物鏡切換為 {lens}。周圍的大小都變了', '대물렌즈를 {lens}로 바꾼다. 주변의 크기가 달라진다', 'Cambio al objetivo {lens}. Todo a tu alrededor cambia de tamaño', 'Troca para a objetiva {lens}. Tudo ao redor muda de tamanho'],
+  'toast.eaten': ['食べられた', 'Eaten', '被吃掉了', '被吃掉了', '먹혔다', 'Te han devorado', 'Você foi devorado'],
+  'toast.eaten.d': ['卵からやり直す。失うものはない', 'You hatch again from an egg. Nothing is lost', '从卵重新开始。不会失去任何东西', '從卵重新開始。不會失去任何東西', '알에서 다시 시작한다. 잃는 것은 없다', 'Vuelves a nacer de un huevo. No pierdes nada', 'Você renasce de um ovo. Nada é perdido'],
+  'toast.chase': ['見つかった', 'Spotted', '被发现了', '被發現了', '들켰다', 'Te han visto', 'Você foi visto'],
+  'toast.chase.d': ['自分より大きい肉食は追ってくる。噛まれると体力の半分を失う', 'Carnivores bigger than you give chase. A bite takes half your health', '比你大的肉食者会追过来。被咬一口会失去一半体力', '比你大的肉食者會追過來。被咬一口會失去一半體力', '나보다 큰 육식 생물은 쫓아온다. 물리면 체력의 절반을 잃는다', 'Los carnívoros más grandes que tú te persiguen. Un mordisco te quita la mitad de la salud', 'Carnívoros maiores que você vão te perseguir. Uma mordida tira metade da sua vida'],
+  'toast.moss.d': ['コケの上では動きが鈍る。体が大きい相手ほど葉に絡まって遅くなる', 'You move slower on moss. The bigger a creature is, the more the leaves tangle and slow it', '在苔藓上行动会变慢。体型越大，越容易被叶片缠住', '在苔蘚上行動會變慢。體型越大，越容易被葉片纏住', '이끼 위에서는 움직임이 둔해진다. 몸이 클수록 잎에 엉켜 더 느려진다', 'En el musgo te mueves más despacio. Cuanto más grande es un ser, más lo frenan las hojas', 'No musgo você fica mais lento. Quanto maior o ser, mais as folhas o prendem'],
+  'toast.mate.d': ['相手が近づいてくる。触れると世代交代', 'A partner is coming. Touch it to start a new generation', '伴侣正在靠近。碰到就会传代', '伴侶正在靠近。碰到就會傳代', '상대가 다가온다. 닿으면 세대 교체', 'Se acerca una pareja. Tócala para crear una nueva generación', 'Um parceiro está chegando. Toque-o para criar uma nova geração'],
+  'toast.part': ['新しいパーツ', 'New part', '新部件', '新部件', '새 부품', 'Nueva parte', 'Nova parte'],
+  'toast.part.d': ['{name} を手に入れた。求愛コールで付け替えられる', 'You got: {name}. Use the mating call to equip it', '获得了{name}。用求偶呼唤即可装备', '獲得了{name}。用求偶呼喚即可裝備', '획득: {name}. 구애 신호로 바꿔 달 수 있다', 'Conseguiste: {name}. Se equipa con la llamada de apareamiento', 'Você conseguiu: {name}. Dá para equipar com o chamado de acasalamento'],
+  'toast.meteor.d': ['鉱物のかけらが流れてきた。何か入っている', 'A mineral fragment drifts in. Something is inside', '漂来一块矿物碎片。里面好像有东西', '漂來一塊礦物碎片。裡面好像有東西', '광물 조각이 떠내려왔다. 무언가 들어 있다', 'Llega flotando un fragmento mineral. Hay algo dentro', 'Chega flutuando um fragmento mineral. Há algo dentro'],
+  'toast.dna.d': ['DNAがたまった。求愛コール(Space)で相手を呼ぶと、パーツを付け替えられる', 'You have DNA to spend. Use the mating call (Space) to find a partner and change your parts', 'DNA 攒够了。用求偶呼唤(Space)叫来伴侣，就能更换部件', 'DNA 攢夠了。用求偶呼喚(Space)叫來伴侶，就能更換部件', 'DNA가 모였다. 구애 신호(Space)로 상대를 부르면 부품을 바꿔 달 수 있다', 'Tienes ADN para gastar. Usa la llamada de apareamiento (Space) para buscar pareja y cambiar tus partes', 'Você tem DNA para gastar. Use o chamado de acasalamento (Space) para achar um parceiro e trocar suas partes'],
+  'toast.hatch.d': ['新しい体で孵化した', 'You hatched in a new body', '以新的身体孵化了', '以新的身體孵化了', '새로운 몸으로 부화했다', 'Has eclosionado con un cuerpo nuevo', 'Você eclodiu com um corpo novo'],
+  'fx.spike': ['スパイク!', 'Spike!', '尖刺!', '尖刺!', '가시!', '¡Púa!', 'Espinho!'],
+
+  /* 一時停止 */
+  'pause.h': ['観察を中断中', 'Observation paused', '观察已暂停', '觀察已暫停', '관찰 일시정지 중', 'Observación en pausa', 'Observação pausada'],
+  'pause.resume': ['再開する', 'Resume', '继续', '繼續', '계속하기', 'Reanudar', 'Continuar'],
+  'pause.restart': ['最初からやり直す', 'Start over', '从头开始', '從頭開始', '처음부터 다시', 'Empezar de nuevo', 'Recomeçar'],
+
+  /* 結果 */
+  'res.cap': ['しずくが乾きはじめた', 'The droplet is starting to dry', '水滴开始干涸', '水滴開始乾涸', '물방울이 마르기 시작했다', 'La gota empieza a secarse', 'A gota começa a secar'],
+  'res.h': ['乾眠に入った', 'Into dormancy', '进入隐生状态', '進入隱生狀態', '휴면에 들어갔다', 'En latencia', 'Em dormência'],
+  'res.h.herb': ['草食のクマムシ、乾眠に入る', 'The herbivorous tardigrade goes dormant', '草食水熊虫进入隐生状态', '草食水熊蟲進入隱生狀態', '초식 물곰, 휴면에 들다', 'El tardígrado herbívoro entra en latencia', 'O tardígrado herbívoro entra em dormência'],
+  'res.h.carn': ['肉食のクマムシ、乾眠に入る', 'The carnivorous tardigrade goes dormant', '肉食水熊虫进入隐生状态', '肉食水熊蟲進入隱生狀態', '육식 물곰, 휴면에 들다', 'El tardígrado carnívoro entra en latencia', 'O tardígrado carnívoro entra em dormência'],
+  'res.h.omni': ['雑食のクマムシ、乾眠に入る', 'The omnivorous tardigrade goes dormant', '杂食水熊虫进入隐生状态', '雜食水熊蟲進入隱生狀態', '잡식 물곰, 휴면에 들다', 'El tardígrado omnívoro entra en latencia', 'O tardígrado onívoro entra em dormência'],
+  'res.lead': ['体長およそ {um} µm まで育った。しずくが乾ききる前に体を樽のように縮め、次の雨を待つ。', 'You grew to about {um} µm long. Before the droplet dries out, you shrink into a barrel shape and wait for the next rain.', '你长到了约 {um} µm。在水滴干透之前，你把身体缩成小桶状，等待下一场雨。', '你長到了約 {um} µm。在水滴乾透之前，你把身體縮成小桶狀，等待下一場雨。', '몸길이 약 {um} µm까지 자랐다. 물방울이 다 마르기 전에 몸을 통처럼 움츠리고 다음 비를 기다린다.', 'Llegaste a medir unos {um} µm. Antes de que la gota se seque, te encoges en forma de barril y esperas la próxima lluvia.', 'Você chegou a cerca de {um} µm. Antes que a gota seque, você se encolhe em forma de barril e espera a próxima chuva.'],
+  'res.time': ['かかった時間', 'Time', '用时', '用時', '걸린 시간', 'Tiempo', 'Tempo'],
+  'res.time.v': ['{m}分{s}秒', '{m} min {s} s', '{m} 分 {s} 秒', '{m} 分 {s} 秒', '{m}분 {s}초', '{m} min {s} s', '{m} min {s} s'],
+  'res.gen': ['世代', 'Generation', '世代', '世代', '세대', 'Generación', 'Geração'],
+  'res.gen.v': ['第{n}世代', '{n}', '第{n}代', '第{n}代', '{n}세대', '{n}', '{n}'],
+  'res.diet': ['食事の内訳', 'Diet', '饮食构成', '飲食構成', '식사 내역', 'Dieta', 'Dieta'],
+  'res.diet.v': ['植物 {p}% ／ 動物 {a}%', 'Plants {p}% / Animals {a}%', '植物 {p}% / 动物 {a}%', '植物 {p}% / 動物 {a}%', '식물 {p}% / 동물 {a}%', 'Plantas {p}% / Animales {a}%', 'Plantas {p}% / Animais {a}%'],
+  'res.kills': ['吸い尽くした相手', 'Prey drained', '吸干的猎物', '吸乾的獵物', '빨아 먹은 상대', 'Presas vaciadas', 'Presas esvaziadas'],
+  'res.deaths': ['食べられた回数', 'Times eaten', '被吃次数', '被吃次數', '먹힌 횟수', 'Veces devorado', 'Vezes devorado'],
+  'res.parts': ['見つけたパーツ', 'Parts found', '发现的部件', '發現的部件', '찾은 부품', 'Partes encontradas', 'Partes encontradas'],
+  'res.again': ['もう一度しずくに戻る', 'Back into the droplet', '再次回到水滴', '再次回到水滴', '다시 물방울로', 'Volver a la gota', 'Voltar à gota'],
+  'b.pacifist': ['平和主義者', 'Pacifist', '和平主义者', '和平主義者', '평화주의자', 'Pacifista', 'Pacifista'],
+  'b.pacifist.d': ['誰も殺さずにクリア', 'Finish without killing anyone', '不杀生通关', '不殺生通關', '아무도 죽이지 않고 클리어', 'Termina sin matar a nadie', 'Termine sem matar ninguém'],
+  'b.speed': ['スピード狂', 'Speed Demon', '速通狂人', '速通狂人', '스피드광', 'Demonio de la velocidad', 'Velocista'],
+  'b.speed.d': ['{min}分以内にクリア', 'Finish within {min} minutes', '{min} 分钟内通关', '{min} 分鐘內通關', '{min}분 이내 클리어', 'Termina en menos de {min} minutos', 'Termine em até {min} minutos'],
+  'b.complete': ['完全主義者', 'Perfectionist', '完美主义者', '完美主義者', '완벽주의자', 'Perfeccionista', 'Perfeccionista'],
+  'b.complete.d': ['全パーツを発見', 'Find every part', '发现全部部件', '發現全部部件', '모든 부품 발견', 'Encuentra todas las partes', 'Encontre todas as partes'],
+  'b.flawless': ['無傷の系譜', 'Unbroken Line', '无伤血脉', '無傷血脈', '무결한 계보', 'Linaje intacto', 'Linhagem intacta'],
+  'b.flawless.d': ['一度も食べられずにクリア', 'Finish without ever being eaten', '一次都没被吃就通关', '一次都沒被吃就通關', '한 번도 먹히지 않고 클리어', 'Termina sin que te devoren nunca', 'Termine sem nunca ser devorado'],
+};
+
+let LANG = 'ja', LI = 0;
+function tt(key, v) {
+  const row = STR[key];
+  let s = row ? (row[LI] || row[1] || row[0]) : key;
+  if (v) s = s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? String(v[k]) : m));
+  return s;
+}
+const partName = id => tt('part.' + id);
+const partDesc = id => tt('part.' + id + '.d');
+const spName = id => tt('sp.' + id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
+
+function langFromHash() {
+  const h = (location.hash || '').slice(1).toLowerCase(), L = LANGS.find(l => l.hash === h);
+  return L ? L.code : null;
+}
+function detectLang() {
+  const fromHash = langFromHash(); if (fromHash) return fromHash;
+  try { const s = localStorage.getItem('mhg.lang'); if (s && LANGS.some(l => l.code === s)) return s; } catch (e) { /* 保存できない環境でも動く */ }
+  for (const raw of (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''])) {
+    const l = String(raw).toLowerCase();
+    if (l.startsWith('ja')) return 'ja';
+    if (l.startsWith('zh')) return /hant|-tw|-hk|-mo/.test(l) ? 'zh-Hant' : 'zh-Hans';
+    if (l.startsWith('ko')) return 'ko';
+    if (l.startsWith('es')) return 'es';
+    if (l.startsWith('pt')) return 'pt-BR';
+    if (l.startsWith('en')) return 'en';
+  }
+  return 'en';
+}
+const FONTS_ADDED = {};
+let UIFONT = '"Zen Kaku Gothic New",sans-serif';
+function applyLang(code, save) {
+  const i = LANGS.findIndex(l => l.code === code); if (i < 0) return;
+  LANG = code; LI = i;
+  const root = document.documentElement;
+  root.lang = code; root.classList.toggle('lat', code === 'en' || code === 'es' || code === 'pt-BR');
+  const fam = LANG_FONTS[code];
+  if (fam && !FONTS_ADDED[fam]) {
+    FONTS_ADDED[fam] = 1;
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?' + fam + '&display=swap'; document.head.appendChild(l);
+  }
+  document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = tt(e.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(e => e.setAttribute('aria-label', tt(e.dataset.i18nAria)));
+  document.querySelectorAll('[data-i18n-title]').forEach(e => { e.title = tt(e.dataset.i18nTitle); });
+  document.title = tt('title');
+  document.querySelectorAll('select.lang').forEach(s => { s.value = code; });
+  UIFONT = getComputedStyle(root).getPropertyValue('--f-body').trim() || UIFONT;
+  if (save) {
+    try { localStorage.setItem('mhg.lang', code); } catch (e) { /* 保存できない環境でも動く */ }
+    try { history.replaceState(null, '', '#' + LANGS[i].hash); } catch (e) { /* URLを書き換えられない環境でも動く */ }
+  }
+  if (typeof onLangChange === 'function') onLangChange();
+}
+function initLang() {
+  document.querySelectorAll('select.lang').forEach(s => {
+    s.innerHTML = LANGS.map(l => `<option value="${l.code}" lang="${l.code}">${l.name}</option>`).join('');
+    s.addEventListener('change', () => applyLang(s.value, true));
+  });
+  addEventListener('hashchange', () => { const c = langFromHash(); if (c && c !== LANG) applyLang(c, true); });
+  applyLang(detectLang(), false);
+}

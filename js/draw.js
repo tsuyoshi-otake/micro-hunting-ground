@@ -534,7 +534,7 @@ function drawOrb(o, px) {
   hex(1); const cg = k.createLinearGradient(-r, -r, r, r); cg.addColorStop(0, 'rgba(250,250,252,.85)'); cg.addColorStop(.5, 'rgba(190,220,236,.6)'); cg.addColorStop(1, 'rgba(250,236,200,.8)'); k.fillStyle = cg; k.fill(); soft(k, px * 1.2, .75);
   hex(.5); soft(k, px, .4);
   k.restore();
-  k.font = `700 ${12 * px}px "Zen Kaku Gothic New",sans-serif`; k.textAlign = 'center'; k.lineWidth = px * 3; k.strokeStyle = 'rgba(236,236,240,.85)'; k.strokeText(PARTS[o.part].name, o.x, o.y + r * 2.3 + 12 * px); k.fillStyle = '#1a2024'; k.fillText(PARTS[o.part].name, o.x, o.y + r * 2.3 + 12 * px);
+  const label = partName(o.part); k.font = `700 ${12 * px}px ${UIFONT}`; k.textAlign = 'center'; k.lineWidth = px * 3; k.strokeStyle = 'rgba(236,236,240,.85)'; k.strokeText(label, o.x, o.y + r * 2.3 + 12 * px); k.fillStyle = '#1a2024'; k.fillText(label, o.x, o.y + r * 2.3 + 12 * px);
 }
 function drawCloud(cl) {
   const k = ctx, u = cl.t / cl.life, r = cl.r * (.35 + .65 * Math.min(1, u * 3)), al = (1 - u) * .5;
@@ -553,7 +553,7 @@ function drawFx(f, px) {
     for (let i = 0; i < 7; i++) { const a = f.a0 + i * .9; k.moveTo(f.x, f.y); for (let s = 1; s <= 5; s++) k.lineTo(f.x + Math.cos(a + (Math.random() - .5) * .5) * f.r * s / 5, f.y + Math.sin(a + (Math.random() - .5) * .5) * f.r * s / 5); }
     k.lineWidth = px * 5; k.strokeStyle = `rgba(150,225,255,${(1 - u) * .3})`; k.stroke(); k.lineWidth = px * 1.8; k.strokeStyle = `rgba(150,225,255,${1 - u})`; k.stroke(); k.lineWidth = px * .7; k.strokeStyle = `rgba(250,255,255,${1 - u})`; k.stroke();
   } else if (f.k === 'text') {
-    k.font = `500 ${13 * px}px "DM Mono",monospace`; k.textAlign = 'center'; k.lineWidth = px * 3; k.strokeStyle = `rgba(236,236,240,${(1 - u) * .8})`; k.strokeText(f.s, f.x, f.y - u * 26 * px); k.fillStyle = `rgba(26,32,36,${1 - u})`; k.fillText(f.s, f.x, f.y - u * 26 * px);
+    k.font = /^[+\-\d]/.test(f.s) ? `500 ${13 * px}px "DM Mono",monospace` : `700 ${13 * px}px ${UIFONT}`; k.textAlign = 'center'; k.lineWidth = px * 3; k.strokeStyle = `rgba(236,236,240,${(1 - u) * .8})`; k.strokeText(f.s, f.x, f.y - u * 26 * px); k.fillStyle = `rgba(26,32,36,${1 - u})`; k.fillText(f.s, f.x, f.y - u * 26 * px);
   } else if (f.k === 'heart') {
     const s = f.r * (.6 + u * .8), x = f.x + Math.sin(u * 5 + f.r) * s, y = f.y - u * f.r * 5;
     k.beginPath(); k.moveTo(x, y + s * .5); k.bezierCurveTo(x - s, y - s * .2, x - s * .45, y - s, x, y - s * .35); k.bezierCurveTo(x + s * .45, y - s, x + s, y - s * .2, x, y + s * .5);
