@@ -57,13 +57,14 @@ const G = {
   hover: null,
 };
 const $ = id => document.getElementById(id);
-const cv = $('view'), scene = document.createElement('canvas'), ctx = scene.getContext('2d');
+const cv = $('view'), scene = document.createElement('canvas'), ctx = scene.getContext('2d'), marks = $('marks'), mctx = marks.getContext('2d');
 
 function resize() {
   const r = $('wrap').getBoundingClientRect();
   G.dpr = Math.min(window.devicePixelRatio || 1, G.dprCap || 2);
   G.W = Math.max(320, r.width); G.H = Math.max(320, r.height);
   cv.width = scene.width = Math.round(G.W * G.dpr); cv.height = scene.height = Math.round(G.H * G.dpr);
+  const md = Math.min(window.devicePixelRatio || 1, 2); marks.width = Math.round(G.W * md); marks.height = Math.round(G.H * md); G.mdpr = md;
 }
 addEventListener('resize', resize);
 
@@ -116,6 +117,7 @@ const SFX = {
       case 'hurt': this.tone(260, 70, .32, 'square', .1); break;
       case 'alert': this.tone(900, 700, .06, 'square', .05); this.tone(900, 700, .06, 'square', .05, .1); break;
       case 'part': this.tone(660, 660, .1, 'triangle', .1); this.tone(990, 990, .18, 'triangle', .1, .1); break;
+      case 'meteor': this.tone(1320, 1180, .12, 'sine', .05); this.tone(1760, 1560, .16, 'sine', .04, .09); break;
       case 'grow': this.tone(180, 720, .9, 'sine', .12); this.tone(270, 1080, .9, 'sine', .07, .08); break;
       case 'call': this.tone(700, 1100, .14, 'sine', .09); this.tone(900, 1400, .16, 'sine', .09, .18); break;
       case 'shock': this.tone(2400, 300, .16, 'sawtooth', .07); break;

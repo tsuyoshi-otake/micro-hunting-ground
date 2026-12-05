@@ -3,11 +3,12 @@
 const fx = o => { o.t = 0; G.fx.push(o); return o; };
 const eatsMeat = b => b.mouth === 'stylet' || b.mouth === 'pump';
 const eatsPlant = b => b.mouth === 'filter' || b.mouth === 'pump';
-const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * .4));
+const DNA_PER_FOOD = 1;
+const dnaTotal = () => Math.min(100, START_DNA + Math.floor(G.total * DNA_PER_FOOD));
 const dnaFree = () => dnaTotal() - partCost(G.build);
 
 function newGame(diet, keep) {
-  Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 22, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
+  Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
   G.build = { mouth: diet === 'herb' ? 'filter' : 'stylet', flagella: 1, eye: 2 };
   G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1 };
   G.startDiet = diet;
@@ -329,6 +330,7 @@ function hatch(build) {
 }
 
 /* ---------- パーツの結晶 ---------- */
+const METEOR_EVERY = 36, LOCKABLE = ['spike', 'cilia', 'poison', 'electric', 'jet', 'pump'];
 function updateOrbs(dt) {
   const p = G.player, pR = STAGES[G.stage].R;
   for (const o of G.orbs) if (!p.dead && hitsBody(p, o.x, o.y, o.r + p.R * .5)) {
@@ -344,12 +346,15 @@ function updateOrbs(dt) {
     toast('', tt('toast.meteor.d'));
   }
   G.orbT -= dt;
-  if (G.orbT <= 0) {
-    G.orbT = 34;
-    if (G.orbs.length) return;
-    const cand = new Set();
-    for (const id of NPC_IDS) { const r = SP[id].R / pR; if (r > .42 && r < 4.4) for (const h of SP[id].has) if (!G.unlocked[h]) cand.add(h); }
-    if (cand.size) { const q = spawnPos(false), vr = viewRadius(), a = Math.atan2(q.y - p.y, q.x - p.x); G.orbs.push({ x: p.x + Math.cos(a) * vr * .8, y: p.y + Math.sin(a) * vr * .8, r: p.R * .34, part: pick([...cand]) }); }
+  if (G.orbT <= 0 && !G.grow && !p.dead) {
+    G.orbT = METEOR_EVERY;
+    if (G.orbs.length >= 2) return;
+    const cand = LOCKABLE.filter(h => !G.unlocked[h] && !G.orbs.some(o => o.part === h));
+    if (!cand.length) return;
+    // 進行方向の、画面に見えている範囲に流れてくる
+    const half = Math.min(G.W, G.H) / 2 / G.cam.zoom, a = p.a + rnd(-1, 1), d = half * rnd(.5, .78);
+    G.orbs.push({ x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, r: p.R * .34, part: pick(cand) });
+    SFX.play('meteor'); hintOnce('meteor', '', tt('toast.meteor.d'));
   }
 }
 

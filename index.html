@@ -28,6 +28,7 @@ button{font:inherit;color:inherit}
 
 #wrap{position:relative;height:100%;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+#marks{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 #wrap.hit #view{animation:hit .28s ease-out}
 @keyframes hit{0%{filter:contrast(1.5) saturate(.2) blur(2px)}100%{filter:none}}
 
@@ -127,6 +128,7 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 <body>
 <div id="wrap">
   <canvas id="view" data-i18n-aria="canvas" aria-label="顕微鏡の視野。クマムシを操作して獲物を狩る"></canvas>
+  <canvas id="marks" aria-hidden="true"></canvas>
 
   <div id="spec" class="note hud">
     <span class="cap"><span data-i18n="hud.specimen">標本</span> <span class="num" id="gen">第1世代</span></span>

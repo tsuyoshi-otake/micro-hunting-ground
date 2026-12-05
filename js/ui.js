@@ -25,15 +25,32 @@ function render() {
   if (!p.dead || p.fade > 0) drawCreature(p, px);
   for (const o of G.orbs) drawOrb(o, px);
   for (const f of G.fx) drawFx(f, px);
-  // 追ってくる相手が画面外にいるときの方向表示
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (G.mode === 'play' && !p.dead) for (const c of G.creatures) if (c.state === 'chase' && c.target === p && !c.dead && !seen(c)) {
-    const a = Math.atan2(c.y - cam.y, c.x - cam.x), r = Math.min(W, H) / 2 - 26, x = W / 2 + Math.cos(a) * r, y = H / 2 + Math.sin(a) * r;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-6, -8); ctx.lineTo(-6, 8); ctx.closePath(); ctx.fillStyle = 'rgba(150,40,30,.8)'; ctx.fill(); ctx.restore();
-  }
   drawBokeh(G.fore);
   drawLens();
   post();
+  drawMarks(seen);
+}
+/* 画面外の案内(追ってくる相手、パーツ)は、レンズの仕上げをかけない別の層にくっきり描く */
+function drawMarks(seen) {
+  const { W, H, cam } = G, p = G.player, k = mctx, d = G.mdpr || 1;
+  k.setTransform(d, 0, 0, d, 0, 0); k.clearRect(0, 0, W, H);
+  if (G.mode !== 'play' || !p || p.dead) return;
+  const edge = (x, y, m) => { const a = Math.atan2(y - cam.y, x - cam.x), c = Math.cos(a), s = Math.sin(a), t = Math.min((W / 2 - m) / Math.abs(c || 1e-6), (H / 2 - m) / Math.abs(s || 1e-6)); return { a, x: W / 2 + c * t, y: H / 2 + s * t }; };
+  const halo = () => { k.lineWidth = 4; k.strokeStyle = 'rgba(236,240,240,.7)'; k.stroke(); };
+  for (const c of G.creatures) if (c.state === 'chase' && c.target === p && !c.dead && !seen(c)) {
+    const e = edge(c.x, c.y, 24); k.save(); k.translate(e.x, e.y); k.rotate(e.a);
+    k.beginPath(); k.moveTo(14, 0); k.lineTo(-7, -10); k.lineTo(-3, 0); k.lineTo(-7, 10); k.closePath(); halo(); k.fillStyle = 'rgba(150,40,30,.9)'; k.fill(); k.restore();
+  }
+  for (const o of G.orbs) if (!seen(o)) {
+    const e = edge(o.x, o.y, 34), pu = 1 + .12 * Math.sin(G.t * 6);
+    k.save(); k.translate(e.x, e.y);
+    k.beginPath(); k.arc(0, 0, 16 * pu, 0, TAU); halo(); k.lineWidth = 1.6; k.strokeStyle = 'rgba(30,110,140,.9)'; k.stroke();
+    k.beginPath(); for (let i = 0; i < 6; i++) { const q = i / 6 * TAU + G.t * .5, rr = i % 2 ? 7 : 9; i ? k.lineTo(Math.cos(q) * rr, Math.sin(q) * rr) : k.moveTo(Math.cos(q) * rr, Math.sin(q) * rr); } k.closePath();
+    k.fillStyle = 'rgba(240,248,252,.95)'; k.fill(); k.lineWidth = 1.4; k.strokeStyle = 'rgba(30,90,110,.95)'; k.stroke();
+    k.rotate(e.a); k.beginPath(); k.moveTo(25, 0); k.lineTo(18, -6); k.lineTo(18, 6); k.closePath(); k.fillStyle = 'rgba(30,110,140,.95)'; k.fill();
+    k.restore();
+  }
 }
 
 /* ---------- 仕上げ: レンズと撮像素子のくせをシェーダーで足す ----------
