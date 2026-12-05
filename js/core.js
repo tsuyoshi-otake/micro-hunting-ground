@@ -120,6 +120,7 @@ const SFX = {
       case 'part': this.tone(660, 660, .1, 'triangle', .1); this.tone(990, 990, .18, 'triangle', .1, .1); break;
       case 'meteor': this.tone(1320, 1180, .12, 'sine', .05); this.tone(1760, 1560, .16, 'sine', .04, .09); break;
       case 'grow': this.tone(180, 720, .9, 'sine', .12); this.tone(270, 1080, .9, 'sine', .07, .08); break;
+      case 'mile': this.tone(262, 262, 1.5, 'sine', .07); this.tone(392, 392, 1.5, 'sine', .055, .14); this.tone(523, 523, 1.7, 'sine', .05, .28); break;
       case 'call': this.tone(700, 1100, .14, 'sine', .09); this.tone(900, 1400, .16, 'sine', .09, .18); break;
       case 'shock': this.tone(2400, 300, .16, 'sawtooth', .07); break;
       case 'poison': this.tone(240, 120, .4, 'triangle', .07); break;

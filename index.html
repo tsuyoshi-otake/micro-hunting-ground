@@ -126,6 +126,19 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
 .badges{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;padding:0;list-style:none}
 .badges li{border:1px solid var(--ink);padding:2px 9px;font-size:12px}
 .badges li.no{opacity:.35;border-style:dotted}
+.trait{display:grid;grid-template-columns:140px 1fr;gap:12px;border:1px solid var(--ink);padding:10px;margin:0 0 14px;background:rgba(170,178,186,.16)}
+.trait canvas{display:block;width:140px;height:96px;background:#aab2ba;border:1px solid var(--rule)}
+.trait>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.trait b{font-family:var(--f-display);font-size:20px;font-weight:800;letter-spacing:.06em;line-height:1.25}
+.trait span{font-size:12.5px;line-height:1.5}
+.trait .cap{font-size:11px}
+.trait .perk{font-size:12px;border-top:1px dotted var(--rule);padding-top:3px;margin-top:2px}
+.choice .inh{font-size:11px;letter-spacing:.06em;margin-top:5px;padding-top:4px;border-top:1px dotted var(--rule)}
+.recs{display:flex;flex-direction:column;gap:2px}
+.recs[hidden]{display:none}
+.recs .badges{margin-top:4px}
+.recs .badges li{background:rgba(236,238,234,.8)}
+@media (max-width:420px){.trait{grid-template-columns:1fr}.trait canvas{width:100%}}
 @media (max-width:640px){.card{grid-template-columns:1fr}.card .left{border-right:0;border-bottom:1px solid var(--rule)}#preview{aspect-ratio:2/1}}
 </style>
 </head>
@@ -171,6 +184,7 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
         <button class="choice" type="button" data-sp="didi"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.carn">肉食</span><b data-i18n="sp.didi">ディディニウム</b><span class="tr" data-i18n="trait.didi">泳ぎが速く、獲物を吸うのも速い。ゾウリムシ狩りの名手。</span></button>
         <button class="choice" type="button" data-sp="amoeba"><canvas class="mini" aria-hidden="true"></canvas><span class="cap" data-i18n="diet.omni">雑食</span><b data-i18n="sp.amoeba">アメーバ</b><span class="tr" data-i18n="trait.amoeba">何でも包みこんで食べる雑食。遅いが体力が多く、毒が効かない。</span></button>
       </div>
+      <div class="recs" id="recs" hidden><span class="cap" id="recH"></span><ul class="badges" id="recList"></ul></div>
       <dl class="keys">
         <dt data-i18n="key.move">マウス / タッチ</dt><dd data-i18n="key.move.d">ポインタの方向へ泳ぐ(WASD・矢印キーでも可)</dd>
         <dt class="kb">Space</dt><dd class="kb" data-i18n="key.call.d">求愛コール。相手に触れると世代交代し、DNAでパーツを付け替える</dd>
@@ -201,6 +215,10 @@ h1 .eyebrow{display:block;font-size:.27em;letter-spacing:.3em;font-weight:600;ma
         <span class="cap" data-i18n="res.cap">しずくが乾きはじめた</span>
         <h2 id="rTitle">乾眠に入った</h2>
         <p id="rLead" style="margin:8px 0 12px"></p>
+        <div class="trait" id="rCard">
+          <canvas id="rPortrait" aria-hidden="true"></canvas>
+          <div><span class="cap" id="rMs"></span><b id="rCardName"></b><span id="rCardText"></span><span class="perk" id="rPerk"></span><span class="cap" id="rRec"></span></div>
+        </div>
         <dl class="stats" id="rStats"></dl>
         <ul class="badges" id="rBadges"></ul>
         <div class="foot" style="margin-top:16px"><span></span><button class="btn" id="bAgain" type="button" data-i18n="res.again">もう一度しずくに戻る</button></div>

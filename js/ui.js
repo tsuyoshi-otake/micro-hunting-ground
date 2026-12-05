@@ -22,14 +22,89 @@ function render() {
   const list = G.creatures.filter(c => c !== p && seen(c)).sort((a, b) => (a.dead ? 1 : 0) !== (b.dead ? 1 : 0) ? (b.dead ? 1 : 0) - (a.dead ? 1 : 0) : b.R - a.R);
   for (const c of list) drawCreature(c, px);
   if (!p.dead) p.fade = p.engulf ? .5 + .12 * Math.sin(G.t * 7) : p.inv > 0 && G.mode === 'play' ? .6 + .4 * Math.sin(G.t * 22) : undefined;
+  if (G.ms && G.ms.mates.length) drawColony(p, px);
   if (!p.dead || p.fade > 0) drawCreature(p, px);
+  if (G.ms && G.ms.kind === 'brain') { ctx.globalAlpha = 1; drawBrain(ctx, p, msEase(), px, G.t); }
   for (const o of G.orbs) drawOrb(o, px);
   for (const f of G.fx) drawFx(f, px);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (G.ms) drawSpot(p);
   drawBokeh(G.fore);
   drawLens();
   post();
   drawMarks(seen);
+}
+/* 節目の場面: まわりを少し暗くして、主人公に目を向けさせる */
+function drawSpot(p) {
+  const { W, H, cam } = G, z = cam.zoom, a = .42 * clamp(G.ms.t / 1.2, 0, 1);
+  const x = W / 2 + (p.x - cam.x) * z, y = H / 2 + (p.y - cam.y) * z, r0 = p.R * z * 1.6, r1 = Math.max(W, H) * .75;
+  const g = ctx.createRadialGradient(x, y, r0, x, y, Math.max(r0 + 1, r1));
+  g.addColorStop(0, 'rgba(34,40,46,0)'); g.addColorStop(1, `rgba(34,40,46,${a})`);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+/* 多細胞へ: 分かれた仲間が寄り集まり、最後にひとつの膜に包まれる */
+function drawColony(p, px) {
+  const e = msEase(), wrap = clamp((e - .6) / .4, 0, 1);
+  if (wrap > 0) {
+    const R = p.R * 2.75;
+    ctx.globalAlpha = wrap; ctx.beginPath();
+    for (let i = 0; i <= 48; i++) { const a = i / 48 * TAU, r = R * (1 + .025 * Math.sin(a * 5 + G.t * 1.7)); i ? ctx.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r) : ctx.moveTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); }
+    ctx.closePath(); ctx.fillStyle = 'rgba(214,222,204,.16)'; ctx.fill();
+    ctx.lineWidth = px * 1.8; ctx.strokeStyle = 'rgba(236,240,228,.62)'; ctx.stroke();
+    ctx.lineWidth = px * .9; ctx.strokeStyle = 'rgba(70,80,72,.35)'; ctx.stroke();
+  }
+  for (const m of G.ms.mates) drawCreature(m, px);
+  ctx.globalAlpha = 1;
+}
+/* 脳が発達する: 頭の中に神経の塊ができ、体の後ろへ神経索がのびる(e: 0〜1 の進み具合)。
+   目玉に見えないよう、体の内側に半透明の器官として描く */
+function drawBrain(k, c, e, px, t) {
+  if (e <= 0) return;
+  const b = brainAt(c), R = c.R, s = R * .26 * (.4 + .6 * e), ca = Math.cos(c.a), sa = Math.sin(c.a), nx = -sa, ny = ca;
+  // 神経索: 体の中心線に沿って2本、節ごとに小さな神経節
+  const back = f => ({ x: c.x - ca * R * f, y: c.y - sa * R * f });
+  const spine = c.nodes ? c.nodes.map(n => ({ x: n.x, y: n.y })) : [{ x: b.x, y: b.y }, back(.15), back(.7)];
+  spine[0] = { x: b.x, y: b.y };
+  const cord = clamp((e - .25) / .75, 0, 1), w = R * .1;
+  if (cord > 0) {
+    k.lineCap = 'round'; k.lineJoin = 'round';
+    for (const sd of [-1, 1]) {
+      k.beginPath();
+      spine.forEach((q, i) => { const x = q.x + nx * w * sd, y = q.y + ny * w * sd; i ? k.lineTo(x, y) : k.moveTo(x, y); });
+      k.globalAlpha = .5 * cord; k.lineWidth = px * 1.2; k.strokeStyle = 'rgb(240,230,220)'; k.stroke();
+    }
+    k.globalAlpha = .6 * cord; k.fillStyle = 'rgb(236,222,212)';
+    for (let i = 1; i < spine.length; i++) { k.beginPath(); k.ellipse(spine[i].x, spine[i].y, R * .07, R * .1, c.a, 0, TAU); k.fill(); }
+    // 神経を伝わる信号
+    if (cord >= 1) {
+      k.globalAlpha = .9; k.fillStyle = 'rgb(255,252,238)';
+      for (let j = 0; j < 2; j++) {
+        const u = ((t * .8 + j * .5) % 1) * (spine.length - 1), i = Math.min(spine.length - 2, Math.floor(u)), f = u - i;
+        const x = lerp(spine[i].x, spine[i + 1].x, f), y = lerp(spine[i].y, spine[i + 1].y, f);
+        for (const sd of [-1, 1]) { k.beginPath(); k.arc(x + nx * w * sd, y + ny * w * sd, Math.max(px * 1.1, R * .028), 0, TAU); k.fill(); }
+      }
+    }
+  }
+  // 淡い光
+  const glow = k.createRadialGradient(b.x, b.y, 0, b.x, b.y, s * 2.6);
+  glow.addColorStop(0, `rgba(255,246,228,${(.3 + .1 * Math.sin(t * 4)) * e})`); glow.addColorStop(1, 'rgba(255,246,228,0)');
+  k.globalAlpha = 1; k.fillStyle = glow; k.beginPath(); k.arc(b.x, b.y, s * 2.6, 0, TAU); k.fill();
+  // 左右の葉をひとつながりの輪郭で(体の軸に沿って少し長い豆形)
+  k.save(); k.translate(b.x, b.y); k.rotate(c.a); k.globalAlpha = clamp(e * 1.5, 0, 1);
+  const lx = s * .5, ly = s * .34;
+  k.beginPath(); k.ellipse(0, -ly * .78, lx, ly, 0, 0, TAU); k.ellipse(0, ly * .78, lx, ly, 0, 0, TAU);
+  k.fillStyle = 'rgba(232,214,204,.62)'; k.fill();
+  k.lineWidth = px; k.strokeStyle = 'rgba(110,86,84,.45)';
+  k.beginPath(); k.ellipse(0, -ly * .78, lx, ly, 0, Math.PI * .05, Math.PI * 1.95, true); k.stroke();
+  k.beginPath(); k.ellipse(0, ly * .78, lx, ly, 0, -Math.PI * .05, -Math.PI * 1.95); k.stroke();
+  // しわ: 体の軸に沿った細い波線
+  k.lineWidth = px * .8; k.strokeStyle = 'rgba(150,118,112,.38)';
+  for (const sd of [-1, 1]) for (const o of [.45, 1.1]) {
+    k.beginPath();
+    for (let i = 0; i <= 8; i++) { const x = -lx * .7 + lx * 1.4 * i / 8, y = sd * ly * o * .78 + Math.sin(i * 1.9) * ly * .12; i ? k.lineTo(x, y) : k.moveTo(x, y); }
+    k.stroke();
+  }
+  k.restore(); k.globalAlpha = 1;
 }
 /* 画面外の案内(追ってくる相手、パーツ)は、レンズの仕上げをかけない別の層にくっきり描く */
 function drawMarks(seen) {
@@ -41,6 +116,14 @@ function drawMarks(seen) {
   for (const c of G.creatures) if (c.state === 'chase' && c.target === p && !c.dead && !seen(c)) {
     const e = edge(c.x, c.y, 24); k.save(); k.translate(e.x, e.y); k.rotate(e.a);
     k.beginPath(); k.moveTo(14, 0); k.lineTo(-7, -10); k.lineTo(-3, 0); k.lineTo(-7, 10); k.closePath(); halo(); k.fillStyle = 'rgba(150,40,30,.9)'; k.fill(); k.restore();
+  }
+  for (const c of G.creatures) if (c.epic && !c.dead && !seen(c) && hyp(c.x - p.x, c.y - p.y) < viewRadius() * 2.4) {   // ヌシの方向
+    const e = edge(c.x, c.y, 34), pu = 1 + .1 * Math.sin(G.t * 4);
+    k.save(); k.translate(e.x, e.y);
+    k.beginPath(); k.arc(0, 0, 17 * pu, 0, TAU); halo(); k.fillStyle = 'rgba(40,34,30,.86)'; k.fill();
+    k.font = `800 10px ${UIFONT}`; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillStyle = 'rgba(240,236,228,.95)'; k.fillText(tt('mark.epic'), 0, 1);
+    k.rotate(e.a); k.beginPath(); k.moveTo(27, 0); k.lineTo(19, -7); k.lineTo(19, 7); k.closePath(); k.fillStyle = 'rgba(40,34,30,.9)'; k.fill();
+    k.restore();
   }
   for (const o of G.orbs) if (!seen(o)) {
     const e = edge(o.x, o.y, 34), pu = 1 + .12 * Math.sin(G.t * 6);
@@ -141,9 +224,9 @@ function hud() {
 }
 function hintOnce(key, title, sub) { G.hints = G.hints || {}; if (G.hints[key]) return; G.hints[key] = 1; toast(title, sub); }
 let toastTimer = 0;
-function toast(title, sub) {
+function toast(title, sub, ms = 3400) {
   const t = $('toast'); t.innerHTML = `${title}<small>${sub || ''}</small>`; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 function show(id, on) { $(id).classList.toggle('on', on); }
 
@@ -222,10 +305,10 @@ function drawMinis() {
 const START_KEY = { carn: ['toast.start.carn', 'toast.start.carn.d'], herb: ['toast.start.herb', 'toast.start.herb.d'], omni: ['toast.start.omni', 'toast.start.omni.d'] };
 function startGame(species, keep) {
   SFX.init(); if (SFX.ac && SFX.ac.state === 'suspended') SFX.ac.resume().catch(() => {});
-  newGame(species, keep); G.mode = 'play';
+  newGame(species, keep); G.mode = 'play'; G.perk = inherited(species);
   document.body.classList.add('playing'); show('title', false); show('result', false); show('pause', false); show('editor', false);
   UI.last = {};
-  if (!keep) { const [t1, t2] = START_KEY[PL().diet]; toast(tt(t1, { name: spName(G.species) }), tt(t2)); }
+  if (!keep) { const [t1, t2] = START_KEY[PL().diet]; toast(tt(t1, { name: spName(G.species) }), tt(t2) + (G.perk ? ' ' + tt('rec.inherit.on', { card: tt(CARD_KEY[G.perk][0]), perk: tt(PERK_KEY[G.perk]) }) : ''), G.perk ? 5200 : 3400); }
 }
 function togglePause() {
   if (G.mode === 'play') { G.mode = 'pause'; show('pause', true); $('bResume').focus(); }
@@ -234,7 +317,7 @@ function togglePause() {
 function toTitle() {
   document.body.classList.remove('playing'); show('pause', false); show('result', false); show('editor', false); show('title', true);
   clearTimeout(toastTimer); $('toast').classList.remove('on');
-  newGame(G.species || 'tardi'); G.mode = 'title';
+  newGame(G.species || 'tardi'); G.mode = 'title'; renderRecords(); renderInherit();
 }
 $('bPause').addEventListener('click', togglePause);
 $('bResume').addEventListener('click', togglePause);
@@ -246,9 +329,67 @@ $('bDash').addEventListener('click', tryDash);
 function finishGame() {
   G.mode = 'result'; releaseLatch();
   const tot = G.plantPts + G.meatPts || 1, pr = G.plantPts / tot;
-  G.res = { pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * PL().len * UM_PER_UNIT / 10) * 10, species: G.species, cyst: PL().cyst, gen: G.gen, kills: G.kills, deaths: G.deaths };
+  G.res = { epic: G.epicRepel || 0, pr, diet: pr > .7 ? 'herb' : pr < .3 ? 'carn' : 'omni', got: ['pump', 'spike', 'poison', 'electric', 'cilia', 'jet'].filter(k => G.unlocked[k]).length, sec: Math.floor(G.playT), um: Math.round(G.player.R * PL().len * UM_PER_UNIT / 10) * 10, species: G.species, cyst: PL().cyst, gen: G.gen, kills: G.kills, deaths: G.deaths };
+  G.res.ms = ANIMAL[G.species] ? 'brain' : 'colony'; G.res.build = Object.assign({}, G.build);
+  Object.assign(G.res, saveRecord({ sp: G.species, diet: G.res.diet, build: G.res.build, gen: G.gen, sec: G.res.sec, at: Date.now() }));
   renderResult();
-  show('result', true); SFX.play('grow'); $('bAgain').focus();
+  show('result', true); drawPortrait(); $('bAgain').focus();
+}
+
+/* ---------- 進化の記録 ----------
+   種と食性の組み合わせごとにカードが1枚(5種×3食性)。ブラウザに保存し、タイトル画面に並べる */
+const REC_KEY = 'mhg.record', DIETS = ['herb', 'omni', 'carn'], REC_ALL = Object.keys(PLAYABLE).length * DIETS.length;
+const PERK_KEY = { herb: 'res.perk.herb', carn: 'res.perk.carn', omni: 'res.perk.omni' };
+/* その種で最後に取ったカードの特性を、次の周回で受け継ぐ */
+function inherited(sp) { const l = loadRecords().list.filter(r => r.sp === sp); return l.length ? l[l.length - 1].diet : null; }
+const CARD_KEY = { herb: ['res.card.herb', 'res.card.herb.d'], carn: ['res.card.carn', 'res.card.carn.d'], omni: ['res.card.omni', 'res.card.omni.d'] };
+function loadRecords() {
+  try {
+    const o = JSON.parse(localStorage.getItem(REC_KEY) || 'null');
+    const list = o && Array.isArray(o.list) ? o.list.filter(r => r && PLAYABLE[r.sp] && CARD_KEY[r.diet]) : [];
+    return { n: Math.max(list.length, (o && o.n) | 0), list };
+  } catch (e) { return { n: 0, list: [] }; }
+}
+const recId = r => r.sp + ':' + r.diet;
+function saveRecord(r) {
+  const o = loadRecords(), isNew = !o.list.some(x => recId(x) === recId(r));
+  o.list.push(r); o.n++;
+  // 古い重複から捨てて、保存する量をおさえる
+  while (o.list.length > 60) { const i = o.list.findIndex((x, i) => o.list.some((y, j) => j > i && recId(y) === recId(x))); o.list.splice(Math.max(0, i), 1); }
+  try { localStorage.setItem(REC_KEY, JSON.stringify(o)); } catch (e) { /* 保存できない環境でも結果は出す */ }
+  return { isNew, recN: new Set(o.list.map(recId)).size, runN: o.n };
+}
+function renderRecords() {
+  const o = loadRecords(), got = new Set(o.list.map(recId)), box = $('recs');
+  box.hidden = !got.size; if (!got.size) return;
+  $('recH').textContent = tt('rec.h', { n: got.size, all: REC_ALL });
+  let html = '';
+  for (const sp of Object.keys(PLAYABLE)) for (const diet of DIETS) {
+    if (!got.has(sp + ':' + diet)) continue;
+    const [nk, dk] = CARD_KEY[diet];
+    html += `<li title="${esc(tt(dk))}">${esc(tt('rec.item', { name: spName(sp), card: tt(nk) }))}</li>`;
+  }
+  $('recList').innerHTML = html;
+}
+function renderInherit() {
+  document.querySelectorAll('.choice').forEach(b => {
+    let el = b.querySelector('.inh'); const d = inherited(b.dataset.sp);
+    if (!d) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('span'); el.className = 'inh'; b.appendChild(el); }
+    el.textContent = tt('rec.inherit', { card: tt(CARD_KEY[d][0]) }); el.title = tt(PERK_KEY[d]);
+  });
+}
+/* 結果のカードに、育ちきった姿を描く */
+function drawPortrait() {
+  const r = G.res, cv2 = $('rPortrait'); if (!r || !cv2) return;
+  const d = Math.min(devicePixelRatio || 1, 2), w = Math.round(cv2.clientWidth * d), h = Math.round(cv2.clientHeight * d);
+  if (!w || !h) return; cv2.width = w; cv2.height = h;
+  const k = cv2.getContext('2d'), c = mkCreature(r.species, 0, 0, { R: 10, exact: true, build: Object.assign({}, r.build), a: 0 });
+  c.showParts = true; c.t = 1.3; c.fill = 1; c.walk = .6;
+  k.setTransform(1, 0, 0, 1, 0, 0); k.fillStyle = '#aab2ba'; k.fillRect(0, 0, w, h);
+  drawSpecimen(k, c, w, h, d);
+  if (r.ms === 'brain') drawBrain(k, c, 1, d, 1.2);
+  k.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 const GROUP_KEY = { mouth: 'grp.mouth', weapon: 'grp.weapon', move: 'grp.move', eye: 'grp.eye' };
@@ -260,8 +401,13 @@ function renderResult() {
   $('rLead').textContent = tt(r.cyst ? 'res.lead.cyst' : 'res.lead', { um: r.um });
   const row = (k, v, num) => `<dt>${esc(tt(k))}</dt><dd${num ? ' class="num"' : ''}>${esc(v)}</dd>`;
   $('rStats').innerHTML = row('res.time', tt('res.time.v', { m: Math.floor(r.sec / 60), s: String(r.sec % 60).padStart(2, '0') }), true) + row('res.gen', tt('res.gen.v', { n: r.gen })) + row('res.diet', tt('res.diet.v', { p, a: 100 - p })) + row('res.kills', r.kills, true) + row('res.deaths', r.deaths, true) + row('res.parts', `${r.got} / 6`, true);
-  const badge = (ok, k, v) => `<li class="${ok ? '' : 'no'}" title="${esc(tt(k + '.d', v))}">${esc(tt(k))}</li>`;
-  $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.deaths === 0, 'b.flawless');
+  const badge = (ok, k, v, dk) => `<li class="${ok ? '' : 'no'}" title="${esc(tt(dk || k + '.d', v))}">${esc(tt(k))}</li>`;
+  $('rBadges').innerHTML = badge(r.kills === 0, 'b.pacifist') + badge(r.sec < SPEED_MIN * 60, 'b.speed', { min: SPEED_MIN }) + badge(r.got === 6, 'b.complete') + badge(r.deaths === 0, 'b.flawless') + badge(r.epic > 0, 'b.epic', null, 'b.epic.d');
+  const [nk, dk] = CARD_KEY[r.diet];
+  $('rMs').textContent = tt(MS_KEY[r.ms || 'brain'][0]);
+  $('rCardName').textContent = tt(nk); $('rCardText').textContent = tt(dk);
+  $('rRec').textContent = tt(r.isNew ? 'res.card.new' : 'res.card.old', { n: r.recN || 1, all: REC_ALL });
+  $('rPerk').textContent = tt('res.card.next', { name: spName(r.species), perk: tt(PERK_KEY[r.diet]) });
 }
 /* 言語を切り替えたら、その場で作る表示を描き直す */
 function fillLangMenus() {
@@ -275,6 +421,7 @@ function onLangChange() {
   if (G.mode === 'editor') renderParts();
   if (G.mode === 'result') renderResult();
   if (!G.res) $('rTitle').textContent = tt('res.h');
+  renderRecords(); renderInherit();
 }
 
 /* ---------- 起動 ---------- */
@@ -287,12 +434,13 @@ function frame(ts) {
   requestAnimationFrame(frame);
   try {
     if (G.mode === 'play' || G.mode === 'title') update(dt);
+    else if (G.mode === 'milestone') updateMilestone(dt);
     render(); hud();
     if (G.mode === 'editor') drawPreview(dt);
   } catch (e) { if (!frame.warned) { frame.warned = true; console.error(e); } }
 }
 function boot(saved) {
-  bakeAll(); initPost(); resize(); initHud(); initLang(); drawMinis();
+  bakeAll(); initPost(); resize(); initHud(); initLang(); drawMinis(); renderRecords(); renderInherit();
   if (saved && saved.build && (saved.species || saved.diet)) startGame(saved.species || 'tardi', { stage: saved.stage, pts: saved.pts, total: saved.total, plantPts: saved.plantPts, meatPts: saved.meatPts, kills: saved.kills, gen: saved.gen, deaths: saved.deaths, playT: saved.playT, build: saved.build, unlocked: saved.unlocked });
   else { newGame('tardi'); G.mode = 'title'; }
   requestAnimationFrame(frame);

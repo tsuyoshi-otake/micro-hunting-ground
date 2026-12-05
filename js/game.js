@@ -14,7 +14,7 @@ const swimSpeed = sp => sp > 0 ? 1.5 + .75 * sp : .9;
 /* ほかの生き物の速さの基準。自分の移動パーツの伸びの6割だけついてくるので、速くなるほど追いつきやすく逃げやすい */
 const worldSpeed = sp => STAGES[G.stage].R * swimSpeed(1 + (Math.max(1, sp) - 1) * .6);
 function newGame(species, keep) {
-  Object.assign(G, { t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
+  Object.assign(G, { ms: null, epicT: null, epicRepel: 0, t: 0, playT: 0, stage: 0, pts: 0, total: 0, plantPts: 0, meatPts: 0, kills: 0, gen: 1, deaths: 0, grow: null, creatures: [], plants: [], chunks: [], orbs: [], fx: [], clouds: [], mate: null, callCd: 0, orbT: 10, newPart: false, hover: null, spikeGift: false, hints: {}, motes: [] });
   G.species = PLAYABLE[species] ? species : 'tardi';
   G.build = startBuild(G.species);
   G.unlocked = { stylet: 1, filter: 1, flagella: 1, eye: 1, [G.build.mouth]: 1 };
@@ -29,13 +29,14 @@ function newGame(species, keep) {
 
 function addFood(n, kind) {
   if (G.mode !== 'play' || G.grow) return;
+  if (G.perk === 'omni') n *= 1.15;   // 受け継いだ特性「しなやかな胃袋」
   G.pts += n; G.total += n; if (kind === 'plant') G.plantPts += n; else G.meatPts += n;
   const p = G.player; p.hp = Math.min(p.maxHp, p.hp + n * .7);
   if (G.pts >= STAGES[G.stage].need) startGrow();
 }
 function startGrow() {
   const p = G.player;
-  if (G.stage >= STAGES.length - 1) { G.pts = STAGES[G.stage].need; finishGame(); return; }
+  if (G.stage >= STAGES.length - 1) { G.pts = STAGES[G.stage].need; startMilestone(); return; }
   releaseLatch();
   G.grow = { t: 0, mix: 0, from: p.R, to: STAGES[G.stage + 1].R, z0: G.cam.zoom, old: G.stage };
   G.stage++; G.pts = 0; G.spikeGift = false; p.inv = 4;
@@ -47,6 +48,53 @@ function updateGrow(dt) {
   G.cam.zoom = lerp(g.z0, zoomFor(g.to), ease(clamp((g.t - .9) / 1.8, 0, 1)));
   g.mix = clamp((g.t - .9) / 1.8, 0, 1);
   if (g.t > 2.8) { p.R = g.to; G.grow = null; }
+}
+
+/* ---------- 細胞ステージの節目 ----------
+   最後のゲージが満ちたら、動物(クマムシ・ワムシ)は脳が発達し、原生生物は仲間と寄り集まって多細胞へ向かう。
+   その場面を数秒見せてから結果に進む。この間、まわりの時間は止める */
+const ANIMAL = { tardi: 1, roti: 1 };
+const MS_KEY = { brain: ['res.ms.brain', 'res.ms.brain.d'], colony: ['res.ms.colony', 'res.ms.colony.d'] };
+function startMilestone() {
+  if (G.mode === 'milestone') return;
+  const p = G.player, kind = ANIMAL[G.species] ? 'brain' : 'colony';
+  releaseLatch(); G.grow = null; G.mode = 'milestone'; p.inv = 0; p.vx *= .3; p.vy *= .3;
+  G.ms = { t: 0, dur: 4.6, kind, z0: G.cam.zoom, mates: [], chimed: false };
+  if (kind === 'colony') for (let i = 0; i < 6; i++) {
+    const m = mkCreature(G.species, p.x, p.y, { R: p.R * .9, exact: true, build: Object.assign({}, p.build), a: p.a + rnd(-.6, .6) });
+    m.ang = i / 6 * TAU + rnd(-.2, .2); m.d0 = p.R * rnd(5, 6.5); m.showParts = true; m.fade = 0;
+    G.ms.mates.push(m);
+  }
+  SFX.play('grow');
+  const [h, d] = MS_KEY[kind]; toast(tt(h), tt(d), G.ms.dur * 1000);
+}
+/* 節目の進み具合(0〜1)。描画からも使う */
+const msEase = () => G.ms ? ease(clamp((G.ms.t - .4) / 2.2, 0, 1)) : 0;
+function updateMilestone(dt) {
+  const s = G.ms, p = G.player; s.t += dt; G.t += dt;
+  p.t += dt; p.walk += dt * .5; p.vx *= Math.exp(-dt * 3); p.vy *= Math.exp(-dt * 3); p.x += p.vx * dt; p.y += p.vy * dt;
+  if (p.nodes) updateChain(p);
+  const e = msEase();
+  for (const m of s.mates) {
+    const a = m.ang + s.t * .22, d = lerp(m.d0, p.R * 1.62, e);
+    m.x = p.x + Math.cos(a) * d; m.y = p.y + Math.sin(a) * d; m.a += angDiff(m.a, p.a) * Math.min(1, dt * 1.5);
+    m.t += dt; m.walk += dt; m.fade = clamp(s.t / .9, 0, 1) * .9;
+  }
+  if (!s.chimed && e >= 1) { s.chimed = true; SFX.play('mile'); G.cam.shake = 3; }
+  for (const f of G.fx) f.t += dt; G.fx = G.fx.filter(f => f.t < f.life);
+  updateMotes(dt);
+  const ox = G.cam.x, oy = G.cam.y, k = 1 - Math.exp(-dt * 3);
+  const focus = s.kind === 'brain' ? brainAt(p) : p;
+  G.cam.x = lerp(G.cam.x, focus.x, k); G.cam.y = lerp(G.cam.y, focus.y, k);
+  G.cam.zoom = lerp(s.z0, zoomFor(p.R) * (s.kind === 'brain' ? 1.75 : .95), ease(clamp(s.t / 1.8, 0, 1)));
+  G.cam.shake *= Math.exp(-dt * 9);
+  G.par.x += (G.cam.x - ox) * G.cam.zoom; G.par.y += (G.cam.y - oy) * G.cam.zoom;
+  if (s.t >= s.dur) finishGame();
+}
+/* 脳ができる場所: 頭の少し後ろ */
+function brainAt(c) {
+  if (c.nodes) { const n = c.nodes[0]; return { x: n.x - Math.cos(c.a) * c.R * .08, y: n.y - Math.sin(c.a) * c.R * .08 }; }
+  const m = mouthOf(c); return { x: lerp(c.x, m.x, .45), y: lerp(c.y, m.y, .45) };
 }
 
 /* ---------- 攻撃・ダメージ ---------- */
@@ -100,7 +148,8 @@ function shock(o, radius) {
     if (c === o || c.dead || c === G.mate || (c.build.electric || 0) > 0 || c.has.electric) continue;
     if (hyp(c.x - o.x, c.y - o.y) > radius + c.R * .6) continue;
     const big = c.R / o.R >= 2.6;
-    c.stun = Math.max(c.stun, big ? .5 : c.isPlayer ? 1 : 1.7);
+    c.stun = Math.max(c.stun, big ? (c.epic ? 1.4 : .5) : c.isPlayer ? 1 : 1.7);
+    if (c.epic && o.isPlayer) repelEpic(c, o, tt('fx.epic.shock'));   // ヌシの弱点: しびれて、逃げていく
     if (!big) damage(c, 1, o);
   }
 }
@@ -112,6 +161,7 @@ function updateClouds(dt) {
       if (c === cl.owner || c.dead || c === G.mate || (c.build.poison || 0) > 0 || c.has.poison) continue;
       if (hyp(c.x - cl.x, c.y - cl.y) > r * .85) continue;
       c.flinch = 1.4; c.fleeFrom = cl;
+      if (c.epic && cl.owner.isPlayer && c.flee <= 0) repelEpic(c, cl.owner, tt('fx.epic.poison'));   // ヌシの弱点: 毒の雲から逃げていく
       if (c.R / cl.owner.R >= 1.35) continue;
       c.pt = (c.pt || 0) - dt; if (c.pt <= 0) { c.pt = 1.1 / cl.pow; damage(c, 1, cl.owner); }
     }
@@ -143,7 +193,7 @@ function updatePlayer(dt) {
   else if (kx || ky) { want = Math.atan2(ky, kx); thr = 1; }
   else if (G.ptr.active) { const w = toWorld(G.ptr.sx, G.ptr.sy), d = hyp(w.x - p.x, w.y - p.y), mo = mouthOf(p), reach = hyp(mo.x - p.x, mo.y - p.y); want = Math.atan2(w.y - p.y, w.x - p.x); thr = clamp((d - reach * .9) / (p.R * .9), 0, 1); }
   const sp = speedPts(p.build, G.species);
-  let vmax = p.R * swimSpeed(sp) * PL().slow, turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
+  let vmax = p.R * swimSpeed(sp) * PL().slow * (G.perk === 'carn' ? 1.1 : 1), turn = (p.build.cilia || PL().turn) ? 7.5 : sp > 0 ? 4.2 : 2;
   G.pSpeed = p.R * swimSpeed(Math.max(1, sp)); G.ref = worldSpeed(sp);
   p.onMoss = lerp(p.onMoss || 0, mossAt(p.x, p.y, p.R * .4) ? 1 : 0, 1 - Math.exp(-dt * 6));
   vmax *= mossMul(p, p.onMoss);
@@ -192,7 +242,7 @@ function engulf(c, o) {
     return;
   }
   if (p.latch === o) releaseLatch();
-  o.inside = c; o.ix = o.x - c.x; o.iy = o.y - c.y; o.state = 'inside'; o.target = null; SFX.play('eat');
+  o.inside = c; o.ix = o.x - c.x; o.iy = o.y - c.y; o.state = 'inside'; o.target = null; SFX.play('eat'); c.hunger = Math.max(0, (c.hunger || 0) - .6);
 }
 /* o の体が c(アメーバ)の輪郭に触れているか。節のある体は節ごとに調べる */
 const bodyTouch = (c, o, pad) => {
@@ -230,7 +280,7 @@ function feed(p, dt) {
     if (hasSpike(v) && spikeFacing(v, p)) { damage(p, 1, v); knock(p, v, p.R * 9); p.biteCd = .8; fx({ k: 'text', x: p.x, y: p.y - p.R * 1.5, s: tt('fx.spike'), life: .9 }); break; }
     if (v.has.electric && !b.electric && v.ecd <= 0) { v.ecd = 4; shock(v, v.R * 2.2); knock(p, v, p.R * 8); p.biteCd = .8; break; }
     if (ratio >= 1.35) { damage(v, 1, p); knock(p, v, p.R * 7); p.biteCd = .8; if (v.sp.diet !== 'herb') { v.rest = 0; } else v.flee = 2; break; }
-    p.latch = v; v.held = p; v.heldRel = angDiff(p.a, v.a); v.worth = ratio < .75 ? 2 : 4;
+    p.latch = v; v.held = p; v.heldRel = angDiff(p.a, v.a); v.worth = v.junior ? 0 : ratio < .75 ? 2 : 4;   // かえったばかりの子は DNA にならない
     if (v.has.poison && v.pcd <= 0) { v.pcd = 7; emitPoison(v, v.R * 3); }
     break;
   }
@@ -245,7 +295,10 @@ function feed(p, dt) {
     }
   }
   // 漂う内容物(咽頭ポンプだけ)
-  if (b.mouth === 'pump') for (const c of G.chunks) if (hyp(c.x - m.x, c.y - m.y) < p.R * .55 + c.r) { c.life = 0; addFood(c.worth, 'meat'); SFX.play('eat'); }
+  if (b.mouth === 'pump') for (const c of G.chunks) if (!c.egg && hyp(c.x - m.x, c.y - m.y) < p.R * .55 + c.r) { c.life = 0; addFood(c.worth, 'meat'); SFX.play('eat'); }
+  // 卵はどの口でも食べられる
+  for (const c of G.chunks) if (c.egg && c.life > 0 && hyp(c.x - m.x, c.y - m.y) < p.R * .55 + c.r) { c.life = 0; addFood(c.worth, 'meat'); SFX.play('eat'); fx({ k: 'ring', x: m.x, y: m.y, r0: p.R * .1, r1: p.R * .5, life: .25 }); }
+  if (!G.hints || !G.hints.egg) for (const c of G.chunks) if (c.egg && hyp(c.x - p.x, c.y - p.y) < viewRadius() * .7) { hintOnce('egg', '', tt('toast.egg.d')); break; }
 }
 
 /* ---------- ほかの生き物 ---------- */
@@ -268,15 +321,21 @@ function decide(c) {
     const oMeat = o.isPlayer ? eatsMeat(o.build) : o.sp.diet !== 'herb';
     if (oMeat && !o.sp.lurk && (ratio >= 1.35 || (o.isPlayer && ratio > .74 && !meat)) && d < td && d < senseR(c, o, Math.max(c.R, o.R) * 4.5)) { threat = o; td = d; }
     if (isLurk) { if (!o.held && ratio <= .8 && ratio > .12 && c.rest <= 0 && !(o.isPlayer && p.inv > 0) && d < c.R * 1.5 && d < fd) { food = o; fd = d; } continue; }
-    if (meat && !o.held && ratio <= .96 && ratio > .2 && c.rest <= 0 && !(o.isPlayer && (c.R / pR >= 2.6 || p.inv > 0)) && d < senseR(c, o, sight)) { const w = o.isPlayer ? d * .7 : d; if (w < fd) { food = o; fd = w; } }
+    // 空腹の肉食はほかの生き物も狩る(とても空腹なら遠くまで探す)。満腹のあいだは、ほかの生き物は狙わない
+    // 満腹の肉食は休み、あなたも狙わない(少しだけ空腹なら、あなただけは狙う)
+    const hk = o.isPlayer ? (c.hunger == null || c.hunger > .2 ? 1 : 0) : c.hunger > .7 ? 1.5 : c.hunger > .35 ? 1 : 0;
+    const smell = !o.isPlayer && hk > 0 ? sight * .55 * hk : 0;   // 空腹なら、目のない種も近くの獲物のにおいをたどる
+    if (meat && hk > 0 && !o.held && ratio <= .96 && ratio > .2 && c.rest <= 0 && !(o.isPlayer && ((c.R / pR >= 2.6 && !c.epic) || p.inv > 0)) && d < Math.max(senseR(c, o, sight * hk), smell) * (o.isPlayer && G.perk === 'herb' ? .72 : 1)) { const w = o.isPlayer ? d * .7 : d; if (w < fd) { food = o; fd = w; } }
   }
+  // 肉の破片も食べに行く(あなたと取り合いになる)
+  if (meat && !isLurk && c.hunger > .25 && c.rest <= 0) for (const m of G.chunks) { if (m.life <= 0 || m.r < c.R * .06) continue; const d = hyp(m.x - c.x, m.y - c.y); if (d < sight * .8 && d * 1.1 < fd) { food = m; fd = d * 1.1; } }
   if (c.sp.diet !== 'carn' && !food) for (const q of G.plants) { const d = hyp(q.x - c.x, q.y - c.y); if (d < sight && d < fd) { food = q; fd = d; } }
   c.mossT = mossAt(c.x, c.y, c.R * .4) ? 1 : 0;
   const was = c.state, wasT = c.target;
   if (c.flinch > 0 && c.fleeFrom) { c.state = 'flee'; c.target = c.fleeFrom; }
   else if (c.flee > 0 && play) { c.state = 'flee'; c.target = p; }
   else if (threat) { c.state = 'flee'; c.target = threat; }
-  else if (food) { c.state = isLurk ? 'reach' : food.cells ? 'graze' : 'chase'; c.target = food; }
+  else if (food) { c.state = isLurk ? 'reach' : food.cells ? 'graze' : food.worth != null ? 'scav' : 'chase'; c.target = food; }
   else { c.state = 'wander'; c.target = null; }
   if (c.state === 'flee' && c.target === p && was !== 'flee' && c.sp.ar && eatsMeat(p.build)) hintOnce('sneak', '', tt('toast.sneak.d'));
   if (c.state === 'chase' && c.target === p && !(was === 'chase' && wasT === p)) { c.chaseT = 0; hintOnce('chase', tt('toast.chase'), tt('toast.chase.d')); const m = mouthOf(c); SFX.play('alert'); for (let i = 0; i < 2; i++) fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .2, r1: c.R * (1 + i * .6), life: .5 + i * .2, col: '150,40,30', w: 2 }); }
@@ -308,13 +367,14 @@ function updateNPC(c, dt) {
   c.wig = 0; c.cd -= dt; c.rest -= dt; c.flinch -= dt; c.pcd -= dt; c.ecd -= dt; c.dashT -= dt; c.dashCd -= dt; c.arCd = (c.arCd || 0) - dt; if (c.flee > 0) c.flee -= dt;
   if (c.stun > 0) { c.stun -= dt; return; }
   if (c === G.mate) { updateMate(c, dt); return; }
+  if (c.sp.diet !== 'herb') c.hunger = Math.min(1, (c.hunger == null ? rnd(.3, .9) : c.hunger) + dt / 45);   // 肉食はだんだん腹が減る
   c.think -= dt; if (c.think <= 0) { c.think = .22 + rnd(.16); decide(c); }
   const sp = c.sp, sf = clamp(Math.sqrt(c.R / pR), .7, 1.5), ref = G.ref || G.pSpeed;
   if (sp.swim === 'spiral') c.a -= c.wob || 0;   // らせん泳ぎの揺れを除いた向きで舵を切る
   let want = c.a, v = 0; const t = c.target;
   if (c.state === 'flee' && t) { want = Math.atan2(c.y - t.y, c.x - t.x) + Math.sin(c.t * 3) * .4; v = ref * sp.spd * Math.min(1, sf); }
   else if (c.state === 'chase' && t && !t.dead) {
-    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * (sp.chase || .8) * Math.min(1.1, sf);
+    want = Math.atan2(t.y - c.y, t.x - c.x); v = c.epic ? ref * .82 : ref * (sp.chase || .8) * Math.min(1.1, sf);   // ヌシはあなたより少し遅い(逃げ切れる)
     if (t === p) { c.chaseT += dt; if (c.chaseT > 9) { c.rest = 3.5; c.state = 'wander'; } }
     if (c.has.jet && c.dashCd <= 0 && hyp(t.x - c.x, t.y - c.y) < c.R * 6 && Math.abs(angDiff(c.a, want)) < .4) { c.dashT = .35; c.dashCd = 2.6; }
     if (c.dashT > 0) v *= 2;
@@ -323,10 +383,18 @@ function updateNPC(c, dt) {
   } else if (c.state === 'reach' && t && !t.dead) {
     // 這い寄って、仮足を相手へ伸ばす
     want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * sp.spd * .9; c.reachA = want;
+  } else if (c.state === 'scav' && t) {
+    want = Math.atan2(t.y - c.y, t.x - c.x); v = ref * (sp.chase || .8) * .8 * Math.min(1.1, sf);
+    if (t.life <= 0) c.state = 'wander';
+    else if (hyp(t.x - c.x, t.y - c.y) < c.R * .9 + t.r) { t.life = 0; c.hunger = Math.max(0, c.hunger - .3); c.rest = .5; c.state = 'wander'; }
   } else if (c.state === 'graze' && t) {
     want = Math.atan2(t.y - c.y, t.x - c.x); const d = hyp(t.x - c.x, t.y - c.y); v = ref * sp.spd * (sp.gk || .5) * Math.min(1, sf);
-    if (d < c.R * 1.2 + t.r * .5) { v = 0; if (c.cd <= 0 && t.left > 0) { c.cd = .9; const cell = t.cells.find(q => !q.gone); if (cell) { cell.gone = true; t.left--; } } }
-  } else { c.wa += rnd(-1, 1) * dt * 2.2; want = c.wa; v = ref * sp.spd * (sp.wk || .3) * Math.min(1, sf); }
+    if (d < c.R * 1.2 + t.r * .5) { v = 0; if (c.cd <= 0 && t.left > 0) { c.cd = .9; const cell = t.cells.find(q => !q.gone); if (cell) { cell.gone = true; t.left--; c.fed = (c.fed || 0) + 1; } } }
+  } else {
+    // 空腹の肉食は、獲物を探してまっすぐ速めに泳ぎ回る(目のない種は、ぶつかって獲物に気づく)
+    const search = sp.diet !== 'herb' && !sp.lurk && c.hunger > .5;
+    c.wa += rnd(-1, 1) * dt * (search ? 1.1 : 2.2); want = c.wa; v = ref * sp.spd * (sp.wk || .3) * Math.min(1, sf) * (search ? 1.9 : 1);
+  }
   if (c.rest > 0 && c.state !== 'flee') { v *= .5; }
   c.onMoss = lerp(c.onMoss || 0, c.mossT || 0, 1 - Math.exp(-dt * 6)); v *= mossMul(c, c.onMoss);
   // 前端でさわって確かめ、コケに当たったら回避反応
@@ -340,6 +408,9 @@ function updateNPC(c, dt) {
   if (sp.lurk) lurk(c, dt);
   // 特大の肉食は追ってこないが、口に近づくと一口
   if (!sp.lurk && sp.diet !== 'herb' && c.cd <= 0 && G.mode === 'play' && !p.dead && !G.grow && c.R / p.R >= 2.6) { const m = mouthOf(c); if (hitsBody(p, m.x, m.y, c.R * .12)) bite(c, p); }
+  // 卵: よく食べたツボワムシの成体は、卵を産む(ワムシは実際に卵を産む)。卵の中の子は育ち、やがてかえる
+  if (sp.eggs && !c.junior) { c.layCd = (c.layCd || rnd(6, 14)) - dt; if (c.fed >= 4 && c.layCd <= 0 && G.chunks.filter(m => m.egg).length < 6) { layEgg(c); c.fed = 0; c.layCd = rnd(18, 28); } }
+  if (c.junior) { c.R = Math.min(c.adultR, c.R + c.adultR * dt / 75); if (c.R >= c.adultR * .98) c.junior = false; }
   // 自衛の武器
   if (c.has.poison && c.pcd <= 0 && G.mode === 'play' && !p.dead && hyp(p.x - c.x, p.y - c.y) < c.R * 2.6 + p.R && c.R / p.R < 2.6 && !(sp.lurk && p.R / c.R < .8)) { c.pcd = 7; emitPoison(c, c.R * 3); }
   if (c.has.electric && c.ecd <= 0 && G.mode === 'play' && !p.dead && eatsMeat(p.build) && !p.build.electric && hyp(p.x - c.x, p.y - c.y) < c.R * 1.5 + p.R && c.R / p.R < 2.6 && p.inv <= 0) { c.ecd = 5; shock(c, c.R * 2.2); }
@@ -369,13 +440,14 @@ function lurk(c, dt) {
 function bite(c, t) {
   c.cd = 1.5; SFX.play('bite');
   const m = mouthOf(c);
+  if (c.epic && t.isPlayer && hasSpike(t) && spikeFacing(t, c)) { repelEpic(c, t, tt('fx.epic.spike')); knock(c, t, c.R * 3); return; }   // ヌシの弱点: スパイクにかみつくと、ひるんで逃げる
   fx({ k: 'ring', x: m.x, y: m.y, r0: c.R * .15, r1: c.R * .7, life: .3, col: '150,40,30', w: 2 });
   if (hasSpike(t) && spikeFacing(t, c) && c.R / t.R < 2.6 && t.R / c.R < 2.6) { damage(c, 1, t); knock(c, t, c.R * 8); c.rest = 2.5; fx({ k: 'text', x: m.x, y: m.y - c.R, s: tt('fx.spike'), life: .9 }); return; }
   if (t.isPlayer && t.inv > 0) return;
   const ratio = t.R / c.R;
   if (ratio < .5 || (ratio < .75 && !t.isPlayer)) {
-    if (t.isPlayer) { t.hp = 0; G.cam.shake = 14; killPlayer(); t.fade = .25; } else kill(t, 'eaten', c);
-    c.rest = 2; return;
+    if (t.isPlayer) { t.hp = 0; G.cam.shake = 14; killPlayer(); t.fade = .25; } else kill(t, ratio > .4 ? 'bitten' : 'eaten', c);   // ある程度大きい獲物は、肉の破片になって飛び散る(破片はあなたも横取りできる)
+    c.rest = 2; c.hunger = Math.max(0, (c.hunger || 0) - .75); return;
   }
   damage(t, c.R / t.R >= 1.35 ? Math.ceil(t.maxHp / 2) : 1, c); knock(t, c, t.R * 9); c.rest = 1.3;
   for (let i = 0; i < 6; i++) fx({ k: 'drop', x: m.x, y: m.y, vx: rnd(-1, 1) * t.R * 3, vy: rnd(-1, 1) * t.R * 3, r: t.R * rnd(.06, .14), col: pick(PAL.gut), life: .5 });
@@ -393,6 +465,37 @@ function separate() {
     if (b.sp.ar && !b.isPlayer && -(dx * Math.cos(b.a) + dy * Math.sin(b.a)) / d > .5) startAR(b);
     a.x -= dx * o * fa; a.y -= dy * o * fa; b.x += dx * o * fb; b.y += dy * o * fb;
   }
+}
+
+/* しずくのヌシ(Spore のエピックにあたる): 段階1から、ときどき1匹だけ現れる巨大なオニクマムシ。一口で食べる。
+   スパイク・ポイズン・エレクトリックが弱点で、追い払える */
+function epicTick(dt) {
+  const p = G.player; if (G.mode !== 'play' || G.grow || G.stage < 1) return;
+  const pR = STAGES[G.stage].R, ep = G.creatures.find(c => c.epic && !c.dead);
+  if (ep) {
+    if (ep.R / pR < 2.4) ep.epic = false;   // 育ったあなたには、もうヌシではない
+    else if (!ep.warned && hyp(ep.x - p.x, ep.y - p.y) < viewRadius() * 1.25) { ep.warned = true; SFX.play('alert'); SFX.play('bite'); G.cam.shake = 6; hintOnce('epic', tt('toast.epic'), tt('toast.epic.d')); }
+    return;
+  }
+  G.epicT = (G.epicT == null ? rnd(45, 75) : G.epicT) - dt; if (G.epicT > 0) return;
+  G.epicT = rnd(100, 140);
+  const q = spawnPos(false), c = mkCreature('milne', q.x, q.y, { R: pR * 3.4, exact: true });
+  c.epic = true; c.hp = c.maxHp = 40; c.hunger = 1; c.a = Math.atan2(p.y - q.y, p.x - q.x); c.wa = c.a; G.creatures.push(c);
+}
+function repelEpic(c, from, msg) {
+  if (c.flee > 0) return;
+  c.flee = 5; c.rest = 6; c.fleeFrom = from; c.state = 'flee'; c.target = from;
+  G.epicRepel = (G.epicRepel || 0) + 1; SFX.play('hurt');
+  fx({ k: 'text', x: c.x, y: c.y - c.R, s: msg, life: 1.4 });
+}
+function layEgg(c) {
+  const r = c.R * .24, b = c.R * .9;
+  G.chunks.push({ x: c.x - Math.cos(c.a) * b, y: c.y - Math.sin(c.a) * b, vx: -Math.cos(c.a) * c.R * .3, vy: -Math.sin(c.a) * c.R * .3, r, a: rnd(TAU), col: 'rgb(200,190,150)', life: 999, worth: .5, egg: { sp: c.id, R: c.sp.R, born: G.t, dur: rnd(22, 30) } });
+}
+function hatchEgg(m) {
+  const j = mkCreature(m.egg.sp, m.x, m.y, { R: m.egg.R * .42, exact: true });
+  j.junior = true; j.adultR = m.egg.R; j.fed = 0; G.creatures.push(j);
+  fx({ k: 'ring', x: m.x, y: m.y, r0: m.r * .5, r1: m.r * 2.4, life: .5 });
 }
 
 /* ---------- 求愛と世代交代 ---------- */
@@ -527,10 +630,10 @@ function update(dt) {
   for (const c of G.creatures) if (c !== p) updateNPC(c, dt);
   separate();
   for (const q of G.plants) { q.x += q.vx * dt; q.y += q.vy * dt; }
-  for (const m of G.chunks) { m.life -= dt; m.x += m.vx * dt; m.y += m.vy * dt; m.vx *= .96; m.vy *= .96; }
+  for (const m of G.chunks) { m.life -= dt; m.x += m.vx * dt; m.y += m.vy * dt; m.vx *= .96; m.vy *= .96; if (m.egg && m.life > 0 && G.t - m.egg.born >= m.egg.dur) { m.life = 0; hatchEgg(m); } }
   updateClouds(dt); updateOrbs(dt); updateMotes(dt);
   for (const f of G.fx) f.t += dt; G.fx = G.fx.filter(f => f.t < f.life);
-  populate(dt, false);
+  populate(dt, false); epicTick(dt);
   // カメラ
   const lead = G.mode === 'title' ? 0 : p.R * 1.4, k = 1 - Math.exp(-dt * 4);
   const off = G.mode === 'title' && G.W > 640 ? G.W * .2 / G.cam.zoom : 0;

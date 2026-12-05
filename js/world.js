@@ -11,7 +11,7 @@ const SP = {
   rotiS:   { R: 13,  diet: 'herb', hp: 2, spd: .7,  turn: 4,   sc: .82, draw: dRoti,    has: [],           inn: [[-.42, 0, .5, .4, 12, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 5, 'pale', .04, .09]] },
   didi:    { R: 20,  diet: 'carn', hp: 3, spd: 1.2, wk: .5, chase: 1.08, turn: 3, sc: .85, swim: 'spiral', sense: 'touch', ar: true, draw: dDidi, has: [],         inn: [[-.1, 0, .6, .5, 13, 'gut', .06, .15]] },
   gastro:  { R: 20,  diet: 'herb', hp: 3, spd: .72, turn: 3,   sc: .8,  draw: dGastro,  has: ['spike'], spikeArc: 1.1, inn: [[-.4, 0, .5, .34, 10, 'green', .05, .12], [.6, 0, .3, .2, 4, 'pale', .04, .08]] },
-  roti:    { R: 32,  diet: 'herb', hp: 4, spd: .8,  turn: 5,   sc: .82, draw: dRoti,    has: ['cilia'],    inn: [[-.42, 0, .5, .4, 15, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 6, 'pale', .04, .09]] },
+  roti:    { R: 32,  diet: 'herb', hp: 4, spd: .8,  turn: 5,   sc: .82, draw: dRoti,    has: ['cilia'], eggs: true,    inn: [[-.42, 0, .5, .4, 15, 'gut', .08, .2], [-.5, .08, .42, .36, 9, 'green', .07, .17], [-.2, -.1, .5, .5, 6, 'pale', .04, .09]] },
   nema:    { R: 34,  diet: 'omni', hp: 4, spd: .78, chase: .94, turn: 2.4, chain: 'nema', gap: .42, hOff: 2.2, n: 13, has: ['pump'] },
   amoeba:  { R: 50,  diet: 'carn', hp: 6, spd: .26, wk: .45, turn: 1.2, sc: 1, lurk: true, sense: 'touch',   draw: dAmoeba,  has: ['poison'],   inn: [[0, 0, .62, .62, 18, 'pale', .04, .1], [0, 0, .55, .55, 7, 'tox', .07, .13], [.1, -.1, .5, .5, 6, 'gut', .06, .12]] },
   stentor: { R: 50,  diet: 'herb', hp: 5, spd: .55, turn: 2.2, sc: .8,  draw: dStentor, has: ['electric'], inn: [[.1, 0, .6, .5, 12, 'blue', .06, .14], [.2, 0, .5, .45, 8, 'green', .06, .13]] },
@@ -189,9 +189,10 @@ function populate(dt, initial) {
     for (const cls of [1, 0, 2, 3]) {
       if (cnt[cls] >= TARGET[cls] - (cls === 2 && G.stage === 0 ? 1 : 0)) continue;
       let ids = NPC_IDS.filter(id => { const r = SP[id].R / pR; return classByRatio(r) === cls && r < 4.4 && r > .42; });
-      if (cls >= 2 && carn >= 2) ids = ids.filter(id => SP[id].diet === 'herb');
+      if (cls >= 2 && carn >= 3) ids = ids.filter(id => SP[id].diet === 'herb');   // 大きな肉食は3匹まで(満腹のものは休むので、狩りの場面が見えやすい)
       if (!ids.length) continue;
-      const id = pick(ids), sp = SP[id]; let q = spawnPos(initial), tries = 0;
+      const w = ids.map(i => SP[i].diet !== 'herb' && carn < 3 ? 2 : 1), wt = w.reduce((a, b) => a + b, 0); let r = rnd(wt), k = 0; while (k < ids.length - 1 && (r -= w[k]) > 0) k++;   // 肉食を選びやすく(狩りの場面を増やす)
+      const id = ids[k], sp = SP[id]; let q = spawnPos(initial), tries = 0;
       while (initial && cls >= 2 && hyp(q.x - p.x, q.y - p.y) < vr * .8 + sp.R && tries++ < 12) q = spawnPos(true);
       if (initial && hyp(q.x - p.x, q.y - p.y) < (cls >= 2 ? vr * .8 : 0) + sp.R + p.R * 4) continue;
       G.creatures.push(mkCreature(id, q.x, q.y)); cnt[cls]++; if (cls >= 2 && sp.diet !== 'herb') carn++;

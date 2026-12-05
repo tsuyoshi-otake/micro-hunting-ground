@@ -620,7 +620,20 @@ function drawPlant(p) {
   const k = ctx; let i = 0;
   for (const c of p.cells) { i++; if (c.gone) continue; const d = c.r * 2.5; k.drawImage(PROP.alga[i % 3], p.x + c.x - d / 2, p.y + c.y - d / 2, d, d); }
 }
-function drawChunk(m) { const c = m.col.match(/\d+/g).map(Number); drop(ctx, m.x, m.y, m.r * 1.15, c, 1.15); }
+function drawChunk(m) { if (m.egg) return drawEgg(m); const c = m.col.match(/\d+/g).map(Number); drop(ctx, m.x, m.y, m.r * 1.15, c, 1.15); }
+/* ワムシの卵: すけた殻の中で子が育つ。かえる前はぴくぴく動く */
+function drawEgg(m) {
+  const k = ctx, e = m.egg, pr = clamp((G.t - e.born) / e.dur, 0, 1), r = m.r, tw = pr > .8 ? Math.sin(G.t * 9 + m.a) * .06 * (pr - .8) / .2 : 0;
+  k.save(); k.translate(m.x, m.y); k.rotate(m.a + tw);
+  k.beginPath(); k.ellipse(0, 0, r * 1.3, r * .92, 0, 0, TAU);
+  const g = k.createRadialGradient(-r * .35, -r * .3, r * .1, 0, 0, r * 1.35); g.addColorStop(0, 'rgba(240,236,220,.78)'); g.addColorStop(1, 'rgba(198,188,156,.5)');
+  k.fillStyle = g; k.fill(); soft(k, Math.max(r * .07, .6), .55, '110,100,74');
+  const er = r * (.32 + .5 * pr);
+  k.beginPath(); k.ellipse(r * .08, 0, er * 1.18, er * .82, 0, 0, TAU); k.fillStyle = `rgba(150,124,86,${.22 + .38 * pr})`; k.fill();
+  if (pr > .45) { k.beginPath(); k.arc(r * .08 + er * .8, -er * .2, er * .14, 0, TAU); k.arc(r * .08 + er * .8, er * .2, er * .14, 0, TAU); k.fillStyle = `rgba(90,60,40,${(pr - .45) * 1.2})`; k.fill(); }   // 目の点
+  k.beginPath(); k.ellipse(-r * .5, -r * .38, r * .32, r * .14, -.5, 0, TAU); k.fillStyle = 'rgba(255,255,255,.4)'; k.fill();
+  k.restore();
+}
 function drawOrb(o, px) {
   const k = ctx, r = o.r, pu = 1 + .12 * Math.sin(G.t * 5 + o.x);
   const g = k.createRadialGradient(o.x, o.y, r * .6, o.x, o.y, r * 2.6 * pu); g.addColorStop(0, 'rgba(250,252,255,.5)'); g.addColorStop(1, 'rgba(250,252,255,0)'); k.fillStyle = g; circ(k, o.x, o.y, r * 2.6 * pu); k.fill();
